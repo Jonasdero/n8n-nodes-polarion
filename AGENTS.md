@@ -18,6 +18,9 @@ as `<merge-commit-sha>`.
   npm run build && npm test
   npx prettier --check .
   ```
+- Your checkout has local files that git excludes but Prettier checks? Run
+  `git ls-files -co --exclude-standard -z | xargs -0 npx prettier --check --ignore-unknown`
+  instead of `npx prettier --check .`.
 - CI also runs `npm audit signatures`, checks that `package.json` has no
   runtime `dependencies`, and runs the n8n package scan. See [docs/github-actions.md](docs/github-actions.md).
 - Change the TypeScript sources. Never edit `dist/`.
