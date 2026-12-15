@@ -4,6 +4,7 @@ import type {
 	IHttpRequestMethods,
 	IHttpRequestOptions,
 	ILoadOptionsFunctions,
+	INodePropertyOptions,
 	IPollFunctions,
 	JsonObject,
 } from 'n8n-workflow';
@@ -53,6 +54,17 @@ export function workItemIdIn(projectId: string, input: unknown): string {
 	if (!id) throw new Error('The work item ID is empty');
 	return id;
 }
+
+/** REST path of a document */
+export const documentPath = (projectId: string, spaceId: string, documentName: string) =>
+	`/projects/${seg(projectId)}/spaces/${seg(spaceId)}/documents/${seg(documentName)}`;
+
+/** The last segment of a full ID such as `project/space/document/heading_WI-1`, or the input itself */
+export const lastSegment = (value: unknown) =>
+	String(value ?? '')
+		.trim()
+		.split('/')
+		.pop() ?? '';
 
 /** JSON:API resource ID `project/WI-1` from a short or full work item ID */
 export const fullWorkItemId = (projectId: string, input: unknown) =>
@@ -196,16 +208,25 @@ export async function polarionRequest(
 	this: Context,
 	method: IHttpRequestMethods,
 	path: string,
-	options: { qs?: IDataObject; body?: IDataObject } = {},
+	options: {
+		qs?: IDataObject;
+		body?: IDataObject;
+		multipart?: { body: Buffer; contentType: string };
+		/** First Polarion version with this endpoint, named in the message when Polarion does not know the address */
+		since?: string;
+	} = {},
 ): Promise<IDataObject> {
 	const credentials = await this.getCredentials('polarionApi');
+	const { multipart } = options;
 	const request: IHttpRequestOptions = {
 		method,
 		url: `${restBaseUrl(credentials.url)}${path}`,
 		qs: options.qs,
-		body: options.body,
-		headers: { Accept: 'application/json' },
-		json: true,
+		body: multipart ? multipart.body : options.body,
+		headers: multipart
+			? { Accept: 'application/json', 'Content-Type': multipart.contentType }
+			: { Accept: 'application/json' },
+		json: !multipart,
 		returnFullResponse: true,
 		ignoreHttpStatusErrors: true,
 		skipSslCertificateValidation: credentials.ignoreSslIssues === true,
@@ -229,7 +250,9 @@ export async function polarionRequest(
 				description: `${(cause as Error).message}. Check the Polarion URL, the network path from n8n to Polarion and the TLS certificate.`,
 			});
 		}
-		const { statusCode, body } = response;
+		const { statusCode } = response;
+		// Without `json`, the response comes as text
+		const body = multipart ? parseJson(response.body) : response.body;
 		if (RETRY_STATUS.includes(statusCode) && attempt < retries.length) {
 			await sleep(retries[attempt]);
 			continue;
@@ -239,11 +262,102 @@ export async function polarionRequest(
 			return body && typeof body === 'object' ? (body as IDataObject) : {};
 		}
 		const { message, description } = describeFailure(statusCode, body);
-		throw new NodeApiError(
-			this.getNode(),
-			(body && typeof body === 'object' ? body : { body: String(body) }) as JsonObject,
-			{ message, description, httpCode: String(statusCode) },
-		);
+		const failure = (
+			body && typeof body === 'object' ? body : { body: String(body) }
+		) as JsonObject;
+		const old =
+			options.since && isUnknownAddress(statusCode, failure)
+				? ` This operation needs Polarion ${options.since} or later.`
+				: '';
+		throw new NodeApiError(this.getNode(), failure, {
+			message,
+			description: description + old,
+			httpCode: String(statusCode),
+		});
+	}
+}
+
+/**
+ * Whether Polarion does not know the address, as in an older version: 404 or 405 without a detail.
+ * A wrong ID also gives 404, but Polarion then names what it did not find.
+ */
+function isUnknownAddress(statusCode: number, body: JsonObject): boolean {
+	if (statusCode !== 404 && statusCode !== 405) return false;
+	// A web page instead of a JSON:API error comes from a wrong URL or a proxy, not from Polarion
+	if (!Array.isArray(body.errors)) return false;
+	return !(body.errors[0] as JsonObject | undefined)?.detail;
+}
+
+/** {@link isUnknownAddress} for a request that failed */
+export const unknownAddress = (error: unknown) =>
+	error instanceof NodeApiError &&
+	isUnknownAddress(Number(error.httpCode), (error.errorResponse ?? {}) as JsonObject);
+
+function parseJson(body: unknown): unknown {
+	if (typeof body !== 'string' && !Buffer.isBuffer(body)) return body;
+	const text = body.toString();
+	try {
+		return JSON.parse(text);
+	} catch {
+		return text;
+	}
+}
+
+/** A multipart/form-data body from text fields and one file */
+export function multipartBody(
+	fields: Record<string, string>,
+	file: { field: string; name: string; type: string; data: Buffer },
+): { body: Buffer; contentType: string } {
+	const boundary = `n8n-polarion-${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+	// Quotes and line breaks would end the header; Polarion only needs the extension
+	const quote = (text: string) => text.replace(/["\r\n\\]/g, '_');
+	const type = file.type.replace(/[\r\n]/g, '');
+	const parts: Buffer[] = Object.entries(fields).map(([name, value]) =>
+		Buffer.from(
+			`--${boundary}\r\nContent-Disposition: form-data; name="${quote(name)}"\r\n\r\n${value}\r\n`,
+		),
+	);
+	parts.push(
+		Buffer.from(
+			`--${boundary}\r\nContent-Disposition: form-data; name="${quote(file.field)}"; filename="${quote(file.name)}"\r\nContent-Type: ${type}\r\n\r\n`,
+		),
+		file.data,
+		Buffer.from(`\r\n--${boundary}--\r\n`),
+	);
+	return {
+		body: Buffer.concat(parts),
+		contentType: `multipart/form-data; boundary=${boundary}`,
+	};
+}
+
+/** Polls a Polarion job until it ends; fails when the job fails or runs longer than `timeoutMs` */
+export async function waitForJob(
+	this: Context,
+	jobId: string,
+	timeoutMs = 10 * 60_000,
+	intervalMs = 2000,
+): Promise<IDataObject> {
+	const end = Date.now() + timeoutMs;
+	for (;;) {
+		const job = (await polarionRequest.call(this, 'GET', `/jobs/${seg(jobId)}`))
+			.data as IDataObject;
+		const attributes = (job?.attributes ?? {}) as IDataObject;
+		const status = (attributes.status ?? {}) as IDataObject;
+		if (
+			attributes.state === 'FINISHED' ||
+			['OK', 'FAILED', 'CANCELLED'].includes(status.type as string)
+		) {
+			if (status.type === 'OK') return job;
+			throw new Error(
+				`The Polarion job "${String(attributes.name ?? jobId)}" ended with ${String(status.type ?? attributes.state)}${status.message ? `: ${String(status.message)}` : ''}`,
+			);
+		}
+		if (Date.now() >= end) {
+			throw new Error(
+				`The Polarion job ${jobId} still runs after ${Math.round(timeoutMs / 60_000)} minutes. Polarion can still finish it: check the job and the document in Polarion before you run the node again.`,
+			);
+		}
+		await sleep(intervalMs);
 	}
 }
 
@@ -263,6 +377,32 @@ export async function polarionList(
 		limit,
 		isLast,
 	);
+}
+
+/**
+ * The values of a Polarion enumeration as dropdown options, for example the work item types
+ * (`~/workitem-type/~`) or the statuses of a type (`~/status/requirement`)
+ */
+export async function enumerationOptions(
+	this: ILoadOptionsFunctions,
+	projectId: string,
+	enumeration: string,
+): Promise<INodePropertyOptions[]> {
+	if (!projectId) return [];
+	const path = enumeration.split('/').map(seg).join('/');
+	const body = await polarionRequest.call(
+		this,
+		'GET',
+		`/projects/${seg(projectId)}/enumerations/${path}`,
+	);
+	const options = ((body.data as IDataObject)?.attributes as IDataObject)?.options;
+	return (Array.isArray(options) ? (options as IDataObject[]) : [])
+		.filter((o) => !o.hidden)
+		.map((o) => ({
+			name: (o.name as string) || (o.id as string),
+			value: o.id as string,
+			description: o.description as string | undefined,
+		}));
 }
 
 /** A JSON parameter as object; a string from an expression is parsed */

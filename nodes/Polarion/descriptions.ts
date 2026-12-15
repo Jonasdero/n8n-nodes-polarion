@@ -1,4 +1,5 @@
 import type { INodeProperties } from 'n8n-workflow';
+import { documentProperties } from './documentDescriptions';
 
 /** Project picker for every operation that works inside one project */
 export const projectField: INodeProperties = {
@@ -66,29 +67,34 @@ const workItemFields: INodeProperties[] = [
 		default: 'text/html',
 	},
 	{
-		displayName: 'Priority',
+		displayName: 'Priority Name or ID',
 		name: 'priority',
-		type: 'string',
-		default: '',
-		placeholder: '50.0',
-		description: 'ID of the priority as configured in the project',
-	},
-	{
-		displayName: 'Severity',
-		name: 'severity',
-		type: 'string',
-		default: '',
-		placeholder: 'major',
-		description: 'ID of the severity as configured in the project',
-	},
-	{
-		displayName: 'Status',
-		name: 'status',
-		type: 'string',
-		default: '',
-		placeholder: 'draft',
+		type: 'options',
 		description:
-			'ID of the status as configured in the project. The project workflow can refuse a status change.',
+			'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+		typeOptions: { loadOptionsMethod: 'getPriorities', loadOptionsDependsOn: ['project.value'] },
+		default: '',
+	},
+	{
+		displayName: 'Severity Name or ID',
+		name: 'severity',
+		type: 'options',
+		description:
+			'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+		typeOptions: { loadOptionsMethod: 'getSeverities', loadOptionsDependsOn: ['project.value'] },
+		default: '',
+	},
+	{
+		displayName: 'Status Name or ID',
+		name: 'status',
+		type: 'options',
+		typeOptions: {
+			loadOptionsMethod: 'getStatuses',
+			loadOptionsDependsOn: ['project.value', 'type'],
+		},
+		default: '',
+		description:
+			'The project workflow can refuse a status change. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 	},
 	{
 		displayName: 'Custom Attributes (JSON)',
@@ -176,6 +182,7 @@ export const properties: INodeProperties[] = [
 		options: [
 			{ name: 'Comment', value: 'comment' },
 			{ name: 'Document', value: 'document' },
+			{ name: 'Document Part', value: 'documentPart' },
 			{ name: 'Linked Work Item', value: 'linkedWorkItem' },
 			{ name: 'Project', value: 'project' },
 			{ name: 'Work Item', value: 'workItem' },
@@ -237,20 +244,14 @@ export const properties: INodeProperties[] = [
 		options: [{ name: 'Create', value: 'create', action: 'Link two work items' }],
 		default: 'create',
 	},
-	{
-		displayName: 'Operation',
-		name: 'operation',
-		type: 'options',
-		noDataExpression: true,
-		displayOptions: { show: { resource: ['document'] } },
-		options: [{ name: 'Get', value: 'get', action: 'Get a document' }],
-		default: 'get',
-	},
+	...documentProperties.slice(0, 2),
 
 	// Two definitions: n8n shows a parameter when all keys of `show` match, so one cannot express "not Project Get Many"
 	{
 		...projectField,
-		displayOptions: { show: { resource: ['comment', 'document', 'linkedWorkItem', 'workItem'] } },
+		displayOptions: {
+			show: { resource: ['comment', 'document', 'documentPart', 'linkedWorkItem', 'workItem'] },
+		},
 	},
 	{ ...projectField, displayOptions: { show: { resource: ['project'], operation: ['get'] } } },
 
@@ -258,13 +259,14 @@ export const properties: INodeProperties[] = [
 	workItemId({ resource: ['workItem'], operation: ['delete', 'get', 'update'] }),
 	workItemId({ resource: ['comment', 'linkedWorkItem'] }),
 	{
-		displayName: 'Type',
+		displayName: 'Type Name or ID',
 		name: 'type',
-		type: 'string',
+		type: 'options',
+		description:
+			'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+		typeOptions: { loadOptionsMethod: 'getWorkItemTypes', loadOptionsDependsOn: ['project.value'] },
 		required: true,
 		default: '',
-		placeholder: 'requirement',
-		description: 'ID of the work item type as configured in the project',
 		displayOptions: { show: { resource: ['workItem'], operation: ['create'] } },
 	},
 	{
@@ -282,7 +284,32 @@ export const properties: INodeProperties[] = [
 		placeholder: 'Add Field',
 		default: {},
 		displayOptions: { show: { resource: ['workItem'], operation: ['create'] } },
-		options: workItemFields,
+		options: [
+			...workItemFields,
+			{
+				displayName: 'Document',
+				name: 'document',
+				type: 'resourceLocator',
+				default: { mode: 'list', value: '' },
+				description:
+					'Create the work item in this document, at its end. The list needs Polarion 2512 or later.',
+				modes: [
+					{
+						displayName: 'From List',
+						name: 'list',
+						type: 'list',
+						typeOptions: { searchListMethod: 'searchAllDocuments', searchable: true },
+					},
+					{
+						displayName: 'Space/Name',
+						name: 'path',
+						type: 'string',
+						placeholder: '_default/Requirements Specification',
+						hint: 'The space and the name of the document, separated by a slash',
+					},
+				],
+			},
+		],
 	},
 	{
 		displayName: 'Update Fields',
@@ -329,14 +356,14 @@ export const properties: INodeProperties[] = [
 
 	// Linked work item
 	{
-		displayName: 'Role',
+		displayName: 'Role Name or ID',
 		name: 'role',
-		type: 'string',
+		type: 'options',
+		description:
+			'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+		typeOptions: { loadOptionsMethod: 'getLinkRoles', loadOptionsDependsOn: ['project.value'] },
 		required: true,
 		default: '',
-		placeholder: 'relates_to',
-		description:
-			'ID of the link role as configured in the project, for example relates_to or parent',
 		displayOptions: { show: { resource: ['linkedWorkItem'] } },
 	},
 	{
@@ -351,25 +378,10 @@ export const properties: INodeProperties[] = [
 		displayOptions: { show: { resource: ['linkedWorkItem'] } },
 	},
 
-	// Document
-	{
-		displayName: 'Space',
-		name: 'space',
-		type: 'string',
-		required: true,
-		default: '_default',
-		description: 'ID of the space (folder) of the document. _default is the space "Default Space".',
-		displayOptions: { show: { resource: ['document'] } },
-	},
-	{
-		displayName: 'Document Name',
-		name: 'documentName',
-		type: 'string',
-		required: true,
-		default: '',
-		placeholder: 'Requirements Specification',
-		description: 'Name of the document as shown in the space, not its title',
-		displayOptions: { show: { resource: ['document'] } },
-	},
+	// Document and document part
+	...documentProperties.slice(2),
+	...getManyFields('document'),
+	...getManyFields('documentPart'),
 	...outputField({ resource: ['document'] }),
+	...outputField({ resource: ['documentPart'], operation: ['get', 'getAll'] }),
 ];

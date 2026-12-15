@@ -6,3 +6,5 @@
 The OpenAPI description is published by Siemens under the
 [Apache License 2.0](http://www.apache.org/licenses/LICENSE-2.0.html). This extract is a modified version: bodies,
 schemas and descriptions are removed.
+
+`sample.docx` is a small Word file written for the tests of this project. It has headings on two levels and text.
