@@ -97,6 +97,14 @@ export async function getCustomFields(this: ILoadOptionsFunctions): Promise<Reso
 	const param = (name: string) =>
 		String(this.getCurrentNodeParameter(name, { extractValue: true }) ?? '').trim();
 	const project = param('project');
+	// An expression that the editor cannot resolve yet arrives as text: there is no type to list fields for
+	if (['project', 'type', 'workItemId'].some((name) => param(name).startsWith('='))) {
+		return {
+			fields: [],
+			emptyFieldsNotice:
+				'The project, type or work item is an expression. Set the custom fields in Custom Attributes (JSON).',
+		};
+	}
 	const type =
 		param('operation') === 'create'
 			? param('type')

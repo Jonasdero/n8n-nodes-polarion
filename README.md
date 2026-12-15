@@ -111,7 +111,7 @@ The node is usable as a tool of the AI Agent node. Set **Output** to **Simplifie
 
 ### Custom fields
 
-**Custom Fields** of Work Item Create and Update lists the fields of the work item type: Polarion's own fields such as Due Date and the custom fields of the project. Add the fields you want to set. Numbers, dates, yes/no fields and choice lists get their own input; the node converts each value to the form Polarion expects. Update reads the type from the work item.
+**Custom Fields** of Work Item Create and Update lists the fields of the work item type: Polarion's own fields such as Due Date and the custom fields of the project. Add the fields you want to set. Numbers, dates, yes/no fields and choice lists get their own input; the node converts each value to the form Polarion expects. Update reads the type from the work item. An empty value leaves the field as it is; to clear a field, set it to `null` in **Custom Attributes (JSON)**.
 
 The list needs Polarion 2512 or later. It leaves out fields with several values, structures and relationships. Set those in **Custom Attributes (JSON)** or **Relationships (JSON)**. A field that is set in two places fails.
 

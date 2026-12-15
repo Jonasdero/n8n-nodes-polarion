@@ -779,6 +779,7 @@ test('custom fields of a work item type', { skip }, async () => {
 	assert.ok(ids.includes('dueDate'), ids.join(','));
 	assert.ok(!ids.includes('title') && !ids.includes('status'), 'own fields left out');
 	const options = mapper.fields.filter((f) => f.type === 'options');
+	const bool = mapper.fields.find((f) => f.type === 'boolean');
 	assert.ok(options.length && options.every((f) => Array.isArray(f.options)), 'options');
 
 	const [created] = await run({
@@ -787,7 +788,10 @@ test('custom fields of a work item type', { skip }, async () => {
 		type: TYPE,
 		title: `n8n custom fields ${Date.now()}`,
 		additionalFields: {},
-		customFields: { mappingMode: 'defineBelow', value: { dueDate: '2026-12-31T00:00:00' } },
+		customFields: {
+			mappingMode: 'defineBelow',
+			value: { dueDate: '2026-12-31T00:00:00', ...(bool ? { [bool.id]: true } : {}) },
+		},
 	});
 	try {
 		const fields = async () =>
@@ -797,10 +801,11 @@ test('custom fields of a work item type', { skip }, async () => {
 					operation: 'get',
 					workItemId: created.id,
 					output: 'selected',
-					fields: 'dueDate',
+					fields: ['dueDate', bool?.id].filter(Boolean).join(','),
 				})
 			)[0];
 		assert.equal((await fields()).dueDate, '2026-12-31');
+		if (bool) assert.equal((await fields())[bool.id], true);
 		const update = await load('getCustomFields', { operation: 'update', workItemId: created.id });
 		assert.ok(update.fields.some((f) => f.id === 'dueDate'));
 		await run({

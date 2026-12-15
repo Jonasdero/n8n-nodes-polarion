@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
 	describeFailure,
+	fileNameOf,
 	htmlToText,
 	withPlainText,
 	workItemIdQuery,
@@ -432,4 +433,16 @@ test('turns custom field values into the form Polarion expects', () => {
 	assert.throws(() => customValue('date-time', 'soon'), /not a date/);
 	assert.equal(customValue('duration', '1d 2h'), '1d 2h');
 	assert.equal(customValue('enumeration', 'done'), 'done');
+});
+
+test('reads the file name of a download from unusual headers', () => {
+	assert.equal(fileNameOf('attachment; filename="100%.txt"'), '100%.txt');
+	assert.equal(fileNameOf('attachment; filename="a;b.txt"'), 'a;b.txt');
+	assert.equal(fileNameOf('attachment; filename=plain.txt; size=3'), 'plain.txt');
+	assert.equal(
+		fileNameOf('attachment; filename*=UTF-8\'\'100%.txt; filename="100.txt"'),
+		'100.txt',
+	);
+	assert.equal(fileNameOf("attachment; filename*=UTF-8''%C3%84.txt"), 'Ä.txt');
+	assert.equal(fileNameOf('inline'), '');
 });

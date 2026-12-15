@@ -331,13 +331,10 @@ export async function polarionRequest(
 		// Without `json`, the response comes as text
 		if (binary && statusCode >= 200 && statusCode < 300) {
 			const headers = response.headers ?? {};
-			const name = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(
-				String(headers['content-disposition'] ?? ''),
-			);
 			return {
 				content: Buffer.from(response.body as ArrayBuffer),
 				contentType: String(headers['content-type'] ?? 'application/octet-stream'),
-				fileName: name ? decodeURIComponent(name[1]) : '',
+				fileName: fileNameOf(String(headers['content-disposition'] ?? '')),
 			};
 		}
 		const body = raw || binary ? parseJson(response.body) : response.body;
@@ -374,6 +371,21 @@ function isUnknownAddress(statusCode: number, body: JsonObject): boolean {
 	// A web page instead of a JSON:API error comes from a wrong URL or a proxy, not from Polarion
 	if (!Array.isArray(body.errors)) return false;
 	return !(body.errors[0] as JsonObject | undefined)?.detail;
+}
+
+/** The file name of a Content-Disposition header: `filename*` (RFC 5987) first, then `filename` */
+export function fileNameOf(disposition: string): string {
+	const encoded = /filename\*\s*=\s*(?:[\w-]+'[^']*')?([^;]+)/i.exec(disposition);
+	if (encoded) {
+		try {
+			return decodeURIComponent(encoded[1].trim().replace(/^"|"$/g, ''));
+		} catch {
+			// A malformed escape such as a bare %: fall back to the plain name
+		}
+	}
+	const plain = /filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]+))/i.exec(disposition);
+	if (!plain) return '';
+	return plain[1] !== undefined ? plain[1].replace(/\\(.)/g, '$1') : plain[2].trim();
 }
 
 /** {@link isUnknownAddress} for a request that failed */
