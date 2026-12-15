@@ -147,6 +147,196 @@ test('every action of the node works on the server', { skip }, async () => {
 	);
 });
 
+test(
+	'links, comments, users, workflow actions and the work item picker work',
+	{ skip },
+	async () => {
+		const title = `n8n related ${Date.now()}`;
+		const create = async (suffix) =>
+			(
+				await run({
+					resource: 'workItem',
+					operation: 'create',
+					type: TYPE,
+					title: `${title} ${suffix}`,
+					additionalFields: { description: '<p>Line &amp; one</p><p>two</p>' },
+				})
+			)[0];
+		const source = await create('source');
+		const target = await create('target');
+		const short = (item) => item.id.split('/')[1];
+		try {
+			// Create returns the whole work item
+			assert.equal(source.title, `${title} source`);
+			const [plain] = await run({
+				resource: 'workItem',
+				operation: 'get',
+				workItemId: { __rl: true, mode: 'list', value: short(source) },
+				output: 'text',
+			});
+			assert.equal(plain.description, 'Line & one\ntwo');
+
+			// Polarion indexes new work items asynchronously
+			let picked = [];
+			for (let attempt = 0; attempt < 10 && picked.length < 2; attempt++) {
+				picked = (await node.methods.listSearch.searchWorkItems.call(context({ project }), title))
+					.results;
+				if (picked.length < 2) await new Promise((resolve) => setTimeout(resolve, 2000));
+			}
+			assert.deepEqual(picked.map((p) => p.value).sort(), [source.id, target.id].sort());
+			// An exact ID comes first
+			const [top] = (
+				await node.methods.listSearch.searchWorkItems.call(context({ project }), short(source))
+			).results;
+			assert.equal(top.value, source.id);
+			const sorted = await run({
+				resource: 'workItem',
+				operation: 'getAll',
+				query: `title:"${title}"`,
+				returnAll: true,
+				output: 'selected',
+				fields: 'title',
+				readOptions: { sort: '-id' },
+			});
+			assert.deepEqual(
+				sorted.map((w) => w.id),
+				[source.id, target.id].sort().reverse(),
+			);
+
+			const link = {
+				resource: 'linkedWorkItem',
+				workItemId: short(source),
+				role: 'relates_to',
+				targetWorkItemId: { __rl: true, mode: 'list', value: short(target) },
+			};
+			await run({ ...link, operation: 'create', suspect: true });
+			const outgoing = await run({
+				...link,
+				operation: 'getAll',
+				direction: 'outgoing',
+				returnAll: true,
+			});
+			assert.equal(outgoing.length, 1);
+			assert.equal(outgoing[0].suspect, true);
+			assert.equal(outgoing[0].relationships.workItem, target.id);
+			if (VERSION >= 2512) {
+				const incoming = await run({
+					...link,
+					workItemId: short(target),
+					operation: 'getAll',
+					direction: 'incoming',
+					returnAll: true,
+				});
+				assert.equal(incoming.length, 1);
+			}
+			await run({ ...link, operation: 'delete' });
+			assert.deepEqual(
+				await run({ ...link, operation: 'getAll', direction: 'outgoing', returnAll: true }),
+				[],
+			);
+
+			const comment = { resource: 'comment', workItemId: short(source) };
+			const [first] = await run({
+				...comment,
+				operation: 'create',
+				text: '<p>Question</p>',
+				commentTitle: '',
+			});
+			const firstId = first.id.split('/').pop();
+			const options = await load('getComments', { workItemId: short(source) });
+			assert.deepEqual(options, [{ name: 'Question', value: firstId }]);
+			await run({
+				...comment,
+				operation: 'create',
+				text: '<p>Answer</p>',
+				commentTitle: '',
+				replyTo: firstId,
+			});
+			const [resolved] = await run({
+				...comment,
+				operation: 'update',
+				commentId: firstId,
+				resolved: true,
+			});
+			assert.equal(resolved.resolved, true);
+			const [reopened] = await run({
+				...comment,
+				operation: 'update',
+				commentId: firstId,
+				resolved: false,
+			});
+			// Polarion 2304 leaves out `resolved` when it is false
+			assert.notEqual(reopened.resolved, true);
+			await assert.rejects(
+				run({
+					...comment,
+					operation: 'update',
+					commentId: `${target.id}/${firstId}`,
+					resolved: true,
+				}),
+				/is not a comment of work item/,
+			);
+			const comments = await run({
+				...comment,
+				operation: 'getAll',
+				returnAll: true,
+				output: 'text',
+			});
+			assert.deepEqual(
+				comments.map((c) => c.text),
+				['Question', 'Answer'],
+			);
+			assert.equal(comments[1].relationships.parentComment, first.id);
+
+			const users = await run({
+				resource: 'user',
+				operation: 'getAll',
+				returnAll: true,
+				userQuery: '',
+			});
+			assert.ok(users.length > 0);
+			const [user] = await run({
+				resource: 'user',
+				operation: 'get',
+				userId: { __rl: true, mode: 'list', value: users[0].id },
+			});
+			assert.equal(user.id, users[0].id);
+			assert.ok((await load('getUsers')).some((u) => u.value === users[0].id));
+			// A full name finds the user, also in the middle of the name
+			const named = users.find((u) => String(u.name ?? '').includes(' '));
+			if (named) {
+				const search = (text) =>
+					node.methods.listSearch.searchUsers.call(context({ project }), text);
+				assert.ok((await search(named.name)).results.some((u) => u.value === named.id));
+				const tail = named.name.split(' ').pop().slice(1);
+				assert.ok((await search(tail)).results.some((u) => u.value === named.id));
+			}
+
+			if (VERSION >= 2310) {
+				const actions = await load('getWorkflowActions', { workItemId: short(source) });
+				const free = actions.filter((a) => !a.description.includes('Needs:'));
+				assert.ok(free.length > 0, 'workflow actions without required fields');
+				const [before] = await run({
+					resource: 'workItem',
+					operation: 'get',
+					workItemId: short(source),
+				});
+				const [after] = await run({
+					resource: 'workItem',
+					operation: 'update',
+					workItemId: short(source),
+					updateFields: { workflowAction: free[0].value },
+				});
+				assert.notEqual(after.status, before.status, `action ${free[0].value}`);
+			}
+		} finally {
+			for (const item of [source, target]) {
+				await run({ resource: 'workItem', operation: 'delete', workItemId: item.id });
+			}
+		}
+	},
+);
+
 test('the trigger emits a changed work item once', { skip }, async () => {
 	const trigger = new PolarionTrigger();
 	const staticData = {};

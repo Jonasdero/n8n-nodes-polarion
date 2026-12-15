@@ -1,5 +1,36 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+/** Work item picker: search by ID or title, or an ID such as WI-123 or MyProject/WI-123 */
+export const workItemField = (
+	name: string,
+	displayName: string,
+	description: string,
+	displayOptions: INodeProperties['displayOptions'],
+): INodeProperties => ({
+	displayName,
+	name,
+	type: 'resourceLocator',
+	default: { mode: 'list', value: '' },
+	required: true,
+	description,
+	displayOptions,
+	modes: [
+		{
+			displayName: 'From List',
+			name: 'list',
+			type: 'list',
+			typeOptions: { searchListMethod: 'searchWorkItems', searchable: true },
+		},
+		{
+			displayName: 'ID',
+			name: 'id',
+			type: 'string',
+			placeholder: 'WI-123',
+			hint: 'WI-123, or MyProject/WI-123',
+		},
+	],
+});
+
 const show = (resource: string, operation?: string[]) => ({
 	show: operation ? { resource: [resource], operation } : { resource: [resource] },
 });
@@ -358,19 +389,12 @@ export const documentProperties: INodeProperties[] = [
 			show: { resource: ['documentPart'], operation: ['create'], partType: ['normal'] },
 		},
 	},
-	{
-		displayName: 'Work Item ID',
-		name: 'workItemId',
-		type: 'string',
-		required: true,
-		default: '',
-		placeholder: 'WI-123',
-		description:
-			'A work item of this document that the document does not show yet, for example WI-123',
-		displayOptions: {
-			show: { resource: ['documentPart'], operation: ['create'], partType: ['workitem'] },
-		},
-	},
+	workItemField(
+		'workItemId',
+		'Work Item',
+		'A work item of this document that the document does not show yet',
+		{ show: { resource: ['documentPart'], operation: ['create'], partType: ['workitem'] } },
+	),
 	{
 		displayName: 'Position',
 		name: 'position',
