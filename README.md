@@ -18,17 +18,20 @@ n8n must reach Polarion over the network. n8n Cloud cannot reach a Polarion in a
 
 **Polarion** (action node)
 
-| Resource         | Operations                                             |
-| ---------------- | ------------------------------------------------------ |
-| Project          | Get, Get Many                                          |
-| Work Item        | Get, Get Many (Polarion query), Create, Update, Delete |
-| Comment          | Create (on a work item)                                |
-| Linked Work Item | Create (a link from one work item to another)          |
-| Document         | Get                                                    |
+| Resource         | Operations                                                                  |
+| ---------------- | --------------------------------------------------------------------------- |
+| Project          | Get, Get Many                                                               |
+| Work Item        | Get, Get Many (Polarion query), Create (also in a document), Update, Delete |
+| Comment          | Create (on a work item)                                                     |
+| Linked Work Item | Create (a link from one work item to another)                               |
+| Document         | Get, Get Many, Create, Update, Import From Word                             |
+| Document Part    | Get, Get Many, Create (heading, text, work item), Move, Delete              |
 
 Delete removes the work item from Polarion for good. It returns `{"deleted": true, "id": "<project>/<work item>"}`.
 
 The node is usable as a tool of the n8n AI Agent node.
+
+The editor loads choices from Polarion: projects, spaces, documents and parts as lists with search, and work item types, statuses, priorities, severities, link roles, document types and document statuses as dropdowns. Each list also accepts an ID or an expression.
 
 For an endpoint without an operation here, for example test runs, plans or attachments, use the **HTTP Request** node with the **Polarion API** credential. Give the full address, for example `GET https://polarion.example.com/polarion/rest/v1/projects/MyProject/testruns`. The [REST API reference](#resources) lists all endpoints.
 
@@ -58,7 +61,7 @@ Polarion in a company network often has a certificate of an internal certificate
 
 ## Compatibility
 
-Tested with n8n 2.50. The tests used the first version of each Polarion release. Updates of a release, such as 2512.2610, were not tested separately.
+Tested with n8n 2.50. The tests used the first version of each Polarion release. The document operations were tested with Polarion 2304 and 2612. Updates of a release, such as 2512.2610, were not tested separately.
 
 | Polarion                                       | Status                                                                           |
 | ---------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -69,11 +72,35 @@ Tested with n8n 2.50. The tests used the first version of each Polarion release.
 
 ### Project and work item IDs
 
-Select the project from the list, or give its ID. Work item IDs work with or without the project: `WI-123` or `MyProject/WI-123`. A work item ID with another project fails, so a node never changes a work item in a project you did not select. IDs are case-sensitive.
+Select the project from the list, or give its ID. Work item IDs work with or without the project: `WI-123` or `MyProject/WI-123`. A work item ID with another project fails, so a node never changes a work item in a project you did not select. In the same way, a full part ID such as `MyProject/_default/Specification/workitem_WI-12` must belong to the selected document. Only the target of Linked Work Item Create can be in another project. IDs are case-sensitive.
+
+### Documents
+
+Some document operations need a newer Polarion. The node says so when Polarion does not know the operation.
+
+| Operation                                       | Polarion      |
+| ----------------------------------------------- | ------------- |
+| Document Get, Create, Update                    | 2304 or later |
+| Document Part Get, Get Many, Create (work item) | 2304 or later |
+| Document Get Many, the document list, Part Move | 2512 or later |
+| Part Create (heading, text), Part Delete        | 2606 or later |
+| Document Import From Word                       | 2606 or later |
+
+A document has a space (folder) and a name. The name is part of the address of the document. The title is what Polarion shows. Before 2512, give the document name instead of selecting it from the list.
+
+**Work items in a document:** use **Work Item → Create** with the option **Document**. The node creates the work item in the document and adds it at the end of the document. **Document Part → Create** with the type **Work Item** adds a work item that already belongs to the document, but that the document does not show yet.
+
+**Move** moves a work item part under a heading or another work item (**Parent Part**): as the last work item under it, or before or after a part under the same parent. Polarion moves work item parts only. A heading in Polarion is a work item too, so it can be the parent.
+
+**Import From Word** creates a document from a `.docx` file in an input binary field. Word headings (styles Heading 1, Heading 2, …) become headings of the same level, other paragraphs become text. An **Import Configuration ID** of the project decides which paragraphs become work items, for example requirements. The node waits until Polarion has finished the import (default up to 10 minutes) and returns the new document.
+
+**Delete** removes a part from the content of the document. For a work item part, the work item itself stays in Polarion.
+
+The node does not delete documents and does not change the content of a document as HTML. Use the parts for content.
 
 ### Output
 
-Get, Get Many, Update and Document Get have the option **Output**:
+Get, Get Many, Update, Document Get and Document Part Get have the option **Output**:
 
 - **Simplified** (default): a flat object with the basic fields of Polarion.
 - **Raw**: the JSON:API resource as Polarion sends it, with all fields.
@@ -88,7 +115,9 @@ The simplified object has these keys:
 | `attribute_<name>` | an attribute named `id` or `relationships` whose value differs from the key above, for example `attribute_id: "WI-123"` |
 | `relationships`    | for each relationship, the ID of the related resource, or a list of IDs                                                 |
 
-Create, Comment Create and Linked Work Item Create return the resource that Polarion sends back: its type and full ID.
+Work Item Create, Comment Create, Linked Work Item Create and Document Part Create return the resource that Polarion sends back: its type and full ID. Document Create, Update and Import From Word, and Document Part Move return the document or part, read again after the change.
+
+For document parts, **Simplified** contains all fields, also the text of the part.
 
 ### Custom fields
 
@@ -126,6 +155,8 @@ The trigger polls. It is best effort:
 - **Weekly report:** **Schedule Trigger** → Polarion **Work Item → Get Many** with the query `type:defect AND NOT status:closed` and **Output → Selected Fields** `title,status,severity` → a spreadsheet or an email.
 - **AI agent:** an **AI Agent** node with Polarion as a tool. The agent searches work items with Polarion queries and reads requirements. Give the agent only the operations it needs, and a token of a user that may only read.
 - **Notification:** **Polarion Trigger** with the query `type:defect AND severity:blocker` → a chat message.
+- **Word specification to document:** a form or a file trigger with a `.docx` → Polarion **Document → Import From Word**.
+- **PDF to document:** Polarion cannot import PDF files. **Extract From File** (PDF) → an **AI Agent** that returns the chapters and requirements of the text as a list → **Document Part → Create** with type **Heading** for each chapter, and **Work Item → Create** with the option **Document** for each requirement. Check the result of the agent before it writes to Polarion.
 
 ## Troubleshooting
 
@@ -157,11 +188,12 @@ npm run dev   # starts n8n on http://localhost:5678 with this node
 
 The tests run without n8n and without Polarion. `test/contract.test.mjs` checks each request of the nodes against the API description of Polarion in `test/fixtures/openapi.json`.
 
-The integration test creates, changes and deletes one work item on a real Polarion. Use a test server only:
+The integration test creates, changes and deletes work items and creates test documents on a real Polarion. Polarion cannot delete documents through the REST API, so the documents stay. Use a test server only:
 
 ```sh
+npm run build
 POLARION_URL=http://localhost:8080 POLARION_TOKEN=... POLARION_PROJECT=MyProject \
-  npm run build && npm run test:integration
+  POLARION_VERSION=2612 npm run test:integration
 ```
 
 The nodes are programmatic, with declarative parameters. The JSON:API request bodies, the composite work item IDs, the retry rules, paging with a stop condition for the trigger, and the failure messages need code.

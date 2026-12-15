@@ -4,13 +4,17 @@ import { test } from 'node:test';
 import {
 	describeFailure,
 	MAX_PAGES,
+	multipartBody,
 	paginate,
+	polarionRequest,
 	restBaseUrl,
 	seg,
 	simplify,
 	workItemBody,
+	waitForJob,
 	workItemIdIn,
 } from '../dist/nodes/Polarion/GenericFunctions.js';
+import { documentOption } from '../dist/nodes/Polarion/documents.js';
 
 test('builds the REST address from what people type', () => {
 	for (const url of [
@@ -231,4 +235,93 @@ test('builds work item attributes and relationships from the fields', () => {
 	assert.throws(() => workItemBody({ title: 'A', attributesJson: '{"title": "B"}' }), /title/);
 	assert.throws(() => workItemBody({ attributesJson: '[1]' }), /JSON object/);
 	assert.throws(() => workItemBody({ attributesJson: '{nope' }));
+});
+
+test('builds a multipart body that a standard parser reads', async () => {
+	const data = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x0d, 0x0a, 0x00, 0xff]);
+	const { body, contentType } = multipartBody(
+		{ parameters: JSON.stringify({ documentName: 'Spec "A"', title: 'Ä' }) },
+		{ field: 'file', name: 'my "spec".docx', type: 'application/octet-stream', data },
+	);
+	const form = await new Response(body, { headers: { 'content-type': contentType } }).formData();
+	assert.deepEqual(JSON.parse(form.get('parameters')), { documentName: 'Spec "A"', title: 'Ä' });
+	const file = form.get('file');
+	assert.equal(file.name, 'my _spec_.docx');
+	assert.deepEqual(Buffer.from(await file.arrayBuffer()), data);
+});
+
+/** A context whose GET /jobs/... answers with the given job attributes, one after the other */
+function jobContext(states) {
+	const requests = [];
+	return {
+		requests,
+		getCredentials: async () => ({ url: 'https://alm.example.com/polarion' }),
+		getNode: () => ({ name: 'Polarion' }),
+		helpers: {
+			httpRequestWithAuthentication: async (_name, options) => {
+				requests.push(options.url);
+				const attributes = states[Math.min(requests.length - 1, states.length - 1)];
+				return { statusCode: 200, body: { data: { type: 'jobs', id: 'J1', attributes } } };
+			},
+		},
+	};
+}
+
+test('waits for a Polarion job and reports how it ended', async () => {
+	const ok = jobContext([
+		{ state: 'RUNNING' },
+		{ state: 'RUNNING' },
+		{ state: 'FINISHED', status: { type: 'OK' } },
+	]);
+	assert.equal((await waitForJob.call(ok, 'J1', 60_000, 1)).id, 'J1');
+	assert.equal(ok.requests.length, 3);
+	assert.match(ok.requests[0], /\/rest\/v1\/jobs\/J1$/);
+
+	const failed = jobContext([
+		{ name: 'Import', state: 'FINISHED', status: { type: 'FAILED', message: 'Not a Word file' } },
+	]);
+	await assert.rejects(
+		waitForJob.call(failed, 'J1', 60_000, 1),
+		/Import" ended with FAILED: Not a Word file/,
+	);
+
+	const slow = jobContext([{ state: 'RUNNING' }]);
+	await assert.rejects(waitForJob.call(slow, 'J1', 5, 1), /still runs/);
+});
+
+test('reads the document of Work Item Create as space and name', () => {
+	assert.equal(documentOption(''), undefined);
+	assert.equal(documentOption({ __rl: true, mode: 'list', value: '' }), undefined);
+	assert.deepEqual(documentOption('_default/Spec A'), { space: '_default', name: 'Spec A' });
+	assert.deepEqual(documentOption({ __rl: true, mode: 'path', value: ' Design/Spec ' }), {
+		space: 'Design',
+		name: 'Spec',
+	});
+	for (const wrong of ['Spec', '/Spec', 'Design/']) {
+		assert.throws(() => documentOption(wrong), /Space\/Document Name/);
+	}
+});
+
+test('names the Polarion version only when Polarion does not know the address', async () => {
+	const answer = (statusCode, detail) => ({
+		getCredentials: async () => ({ url: 'https://alm.example.com/polarion' }),
+		getNode: () => ({ name: 'Polarion' }),
+		helpers: {
+			httpRequestWithAuthentication: async () => ({
+				statusCode,
+				body: { errors: [{ status: String(statusCode), title: 'Not Found', detail }] },
+			}),
+		},
+	});
+	const fail = (context) =>
+		polarionRequest.call(context, 'POST', '/x', { body: {}, since: '2606' }).then(
+			() => assert.fail('no error'),
+			(error) => error.description,
+		);
+	assert.match(await fail(answer(404, null)), /needs Polarion 2606 or later/);
+	assert.match(await fail(answer(405, null)), /needs Polarion 2606 or later/);
+	assert.doesNotMatch(
+		await fail(answer(404, "Document 'P/_default/X' was not found.")),
+		/needs Polarion/,
+	);
 });
