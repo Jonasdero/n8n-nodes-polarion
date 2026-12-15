@@ -1,0 +1,112 @@
+// Every request of the nodes must exist in the Polarion REST API description (test/fixtures/openapi.json).
+// Runs against the build: npm run build && npm test
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { Polarion } from '../dist/nodes/Polarion/Polarion.node.js';
+import { PolarionTrigger } from '../dist/nodes/PolarionTrigger/PolarionTrigger.node.js';
+
+const spec = JSON.parse(readFileSync(new URL('./fixtures/openapi.json', import.meta.url)));
+const BASE = 'https://alm.example.com/polarion/rest/v1';
+
+/** The operation of the API description for a request, or undefined */
+function operationFor(method, url) {
+	const path = decodeURIComponent(url.slice(BASE.length));
+	for (const [template, methods] of Object.entries(spec.paths)) {
+		const pattern = new RegExp(`^${template.replace(/\{[^}]+\}/g, '[^/]+')}$`);
+		if (pattern.test(path) && methods[method.toLowerCase()]) return methods[method.toLowerCase()];
+	}
+}
+
+function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {}) {
+	return {
+		getInputData: () => [{ json: {} }],
+		getNodeParameter: (name, a, b) => {
+			const value = name in parameters ? parameters[name] : typeof a === 'number' ? b : a;
+			return value && typeof value === 'object' && '__rl' in value ? value.value : value;
+		},
+		getCredentials: async () => ({ url: 'https://alm.example.com/polarion', accessToken: 't' }),
+		getNode: () => ({ name: 'Polarion', type: 'polarion', typeVersion: 1, parameters }),
+		continueOnFail: () => false,
+		getMode: () => mode,
+		getWorkflowStaticData: () => staticData,
+		helpers: {
+			httpRequestWithAuthentication: async (_name, options) => {
+				requests.push(options);
+				const item = {
+					type: 'workitems',
+					id: 'P/WI-1',
+					attributes: { updated: new Date().toISOString() },
+				};
+				const list =
+					options.method === 'POST' ||
+					(options.method === 'GET' && /\/(projects|workitems)$/.test(options.url));
+				return { statusCode: 200, body: { data: list ? [item] : item } };
+			},
+			returnJsonArray: (items) => items.map((json) => ({ json })),
+		},
+	};
+}
+
+const project = { __rl: true, mode: 'id', value: 'P' };
+const runs = [
+	{ resource: 'project', operation: 'getAll', returnAll: false, limit: 5 },
+	{ resource: 'project', operation: 'get', output: 'raw' },
+	{ resource: 'workItem', operation: 'getAll', returnAll: false, limit: 5, query: 'type:task' },
+	{
+		resource: 'workItem',
+		operation: 'get',
+		workItemId: 'WI-1',
+		output: 'selected',
+		fields: 'title',
+	},
+	{
+		resource: 'workItem',
+		operation: 'create',
+		type: 'task',
+		title: 'T',
+		additionalFields: { assignees: 'a' },
+	},
+	{
+		resource: 'workItem',
+		operation: 'update',
+		workItemId: 'P/WI-1',
+		updateFields: { status: 'open' },
+	},
+	{ resource: 'workItem', operation: 'delete', workItemId: 'WI-1' },
+	{ resource: 'comment', operation: 'create', workItemId: 'WI-1', text: 'x', commentTitle: '' },
+	{
+		resource: 'linkedWorkItem',
+		operation: 'create',
+		workItemId: 'WI-1',
+		role: 'relates_to',
+		targetWorkItemId: 'WI-2',
+	},
+	{ resource: 'document', operation: 'get', space: '_default', documentName: 'DOC' },
+];
+
+test('every request of the nodes is in the Polarion REST API description', async () => {
+	const requests = [];
+	for (const parameters of runs) {
+		await new Polarion().execute.call(context({ project, ...parameters }, requests));
+	}
+	const trigger = new PolarionTrigger();
+	const parameters = { project, simplify: true, options: { query: 'type:task' } };
+	const staticData = { checkpoint: new Date(Date.now() - 60_000).toISOString(), seen: [] };
+	await trigger.poll.call(context(parameters, requests, { staticData }));
+	await trigger.poll.call(context(parameters, requests, { mode: 'manual' }));
+
+	assert.ok(requests.length >= runs.length + 3);
+	for (const { method, url, qs = {} } of requests) {
+		const operation = operationFor(method, url);
+		assert.ok(operation, `${method} ${url} is not in the API description`);
+		const names = operation.parameters.filter((p) => p.in === 'query').map((p) => p.name);
+		for (const key of Object.keys(qs)) {
+			// `fields[workitems]` is the deep-object parameter `fields`
+			assert.ok(
+				names.includes(key) || names.includes(key.replace(/\[.*$/, '')),
+				`${method} ${url}: query parameter ${key}`,
+			);
+		}
+	}
+});

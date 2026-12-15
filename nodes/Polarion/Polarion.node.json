@@ -1,0 +1,18 @@
+{
+	"node": "n8n-nodes-polarion.polarion",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Development", "Productivity"],
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://github.com/Jonasdero/n8n-nodes-polarion#credentials"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://github.com/Jonasdero/n8n-nodes-polarion#readme"
+			}
+		]
+	}
+}
