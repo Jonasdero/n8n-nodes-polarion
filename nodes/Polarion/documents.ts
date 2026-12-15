@@ -30,8 +30,8 @@ export async function listDocuments(
 	}
 }
 
-/** Helpers of the execute function that the document operations need, for one item */
-interface Item {
+/** Helpers of the execute function that the operations of a resource need, for one item */
+export interface Item {
 	context: IExecuteFunctions;
 	i: number;
 	project: string;

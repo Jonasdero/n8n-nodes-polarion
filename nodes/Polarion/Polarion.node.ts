@@ -21,15 +21,21 @@ import {
 import {
 	enumerationOptions,
 	fullWorkItemId,
+	htmlToText,
 	lastSegment,
+	luceneTerm,
 	polarionList,
 	polarionRequest,
 	seg,
 	unknownAddress,
 	simplify,
+	withPlainText,
 	workItemBody,
 	workItemIdIn,
+	workItemIdQuery,
+	workItemSearchQuery,
 } from './GenericFunctions';
+import { commentOperation, linkOperation, userOperation } from './related';
 
 /** JSON:API type of the resources each Get reads, for the `fields[...]` parameter */
 const FIELDS_TYPE: Record<string, string> = {
@@ -37,7 +43,13 @@ const FIELDS_TYPE: Record<string, string> = {
 	workItem: 'workitems',
 	document: 'documents',
 	documentPart: 'document_parts',
+	comment: 'workitem_comments',
+	linkedWorkItem: 'linkedworkitems',
+	user: 'users',
 };
+
+/** Resources whose basic fields lack what people need, such as the text of a part or comment */
+const ALL_FIELDS = ['documentPart', 'comment', 'linkedWorkItem'];
 
 /** Entries of a search list whose name or value contains the filter */
 const matching = (entries: INodeListSearchItems[], filter?: string): INodeListSearchResult => {
@@ -68,6 +80,18 @@ function partLabel(part: IDataObject): string {
 	return text ? `${kind}: ${text.slice(0, 60)}` : `${kind} (${id})`;
 }
 
+const USER_LIMIT = 1000;
+
+/** All users as list entries: name and ID */
+async function userEntries(this: ILoadOptionsFunctions): Promise<INodeListSearchItems[]> {
+	// shortcut: reads up to USER_LIMIT users; the user search then asks the server
+	const users = await polarionList.call(this, '/users', { 'fields[users]': 'name' }, USER_LIMIT);
+	return users.map((u) => ({
+		name: ((u.attributes as IDataObject)?.name as string) || (u.id as string),
+		value: u.id as string,
+	}));
+}
+
 export class Polarion implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Polarion',
@@ -77,7 +101,7 @@ export class Polarion implements INodeType {
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description:
-			'Read, create, update and delete work items, comments, links and documents in Siemens Polarion ALM',
+			'Read, create, update and delete work items, comments, links, documents and users in Siemens Polarion ALM',
 		defaults: { name: 'Polarion' },
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
@@ -104,6 +128,65 @@ export class Polarion implements INodeType {
 						value: p.id as string,
 					})),
 					filter,
+				);
+			},
+			async searchWorkItems(
+				this: ILoadOptionsFunctions,
+				filter?: string,
+			): Promise<INodeListSearchResult> {
+				const project = current(this, 'project');
+				if (!project) return { results: [] };
+				const query = workItemSearchQuery(filter ?? '');
+				// shortcut: the 50 most recently updated matches only; type more of the ID or title to narrow
+				const workItems = await polarionList.call(
+					this,
+					`/projects/${seg(project)}/workitems`,
+					{ ...(query ? { query } : {}), 'fields[workitems]': 'title', sort: '-updated' },
+					50,
+				);
+				// An exact ID comes first, also when newer work items such as WI-10 to WI-99 match WI-1
+				const word = (filter ?? '').trim();
+				if (word && !/\s/.test(word)) {
+					const exact = await polarionList.call(
+						this,
+						`/projects/${seg(project)}/workitems`,
+						{ query: workItemIdQuery(word), 'fields[workitems]': 'title' },
+						2,
+					);
+					const rest = workItems.filter((w) => !exact.some((e) => e.id === w.id));
+					workItems.splice(0, workItems.length, ...exact, ...rest);
+				}
+				// The value is the full ID: after a change of the project, it fails instead of hitting another work item
+				return {
+					results: workItems.map((w) => {
+						const id = lastSegment(w.id);
+						const title = (w.attributes as IDataObject)?.title as string | undefined;
+						return { name: title ? `${id} – ${title}` : id, value: w.id as string };
+					}),
+				};
+			},
+			async searchUsers(
+				this: ILoadOptionsFunctions,
+				filter?: string,
+			): Promise<INodeListSearchResult> {
+				const all = await userEntries.call(this);
+				const words = (filter ?? '').trim().split(/\s+/).filter(Boolean);
+				if (all.length < USER_LIMIT || !words.length) return matching(all, filter);
+				// The list stopped at the limit: search on the server, so that the other users are found too
+				const query = words
+					.map((w) => `(id:${luceneTerm(w)}* OR name:${luceneTerm(w)}*)`)
+					.join(' AND ');
+				const users = await polarionList.call(
+					this,
+					'/users',
+					{ 'fields[users]': 'name', query },
+					100,
+				);
+				return matching(
+					users.map((u) => ({
+						name: ((u.attributes as IDataObject)?.name as string) || (u.id as string),
+						value: u.id as string,
+					})),
 				);
 			},
 			async searchSpaces(
@@ -191,6 +274,64 @@ export class Polarion implements INodeType {
 			},
 		},
 		loadOptions: {
+			async getUsers(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				return (await userEntries.call(this)).sort((a, b) => a.name.localeCompare(b.name));
+			},
+			async getWorkflowActions(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				const project = current(this, 'project');
+				const workItem = current(this, 'workItemId');
+				if (!project || !workItem) return [];
+				let body: IDataObject;
+				try {
+					body = await polarionRequest.call(
+						this,
+						'GET',
+						`/projects/${seg(project)}/workitems/${seg(workItemIdIn(project, workItem))}/actions/getWorkflowActions`,
+						{ qs: { 'page[size]': 100 } },
+					);
+				} catch (error) {
+					if (!unknownAddress(error)) throw new NodeOperationError(this.getNode(), error as Error);
+					throw new NodeOperationError(
+						this.getNode(),
+						'Polarion lists workflow actions from version 2310 on. Enter the action ID with an expression.',
+					);
+				}
+				return ((body.data as IDataObject[]) ?? [])
+					.map((a) => (a.attributes ?? a) as IDataObject)
+					.filter((a) => a.available !== false)
+					.map((a) => ({
+						name: (a.name as string) || (a.nativeActionId as string),
+						value: a.nativeActionId as string,
+						description: [
+							a.targetStatus ? `Status afterwards: ${a.targetStatus as string}` : '',
+							Array.isArray(a.requiredFields) && a.requiredFields.length
+								? `Needs: ${a.requiredFields.join(', ')}`
+								: '',
+						]
+							.filter(Boolean)
+							.join('. '),
+					}));
+			},
+			async getComments(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				const project = current(this, 'project');
+				const workItem = current(this, 'workItemId');
+				if (!project || !workItem) return [];
+				const comments = await polarionList.call(
+					this,
+					`/projects/${seg(project)}/workitems/${seg(workItemIdIn(project, workItem))}/comments`,
+					{ 'fields[workitem_comments]': 'title,text,resolved' },
+					1000,
+				);
+				return comments.map((c) => {
+					const attributes = (c.attributes ?? {}) as IDataObject;
+					const text = htmlToText(String((attributes.text as IDataObject)?.value ?? ''));
+					const label = (attributes.title as string) || text.slice(0, 60) || lastSegment(c.id);
+					return {
+						name: `${label}${attributes.resolved ? ' (resolved)' : ''}`,
+						value: lastSegment(c.id),
+					};
+				});
+			},
 			async getWorkItemTypes(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				return await enumerationOptions.call(this, current(this, 'project'), '~/workitem-type/~');
 			},
@@ -262,7 +403,7 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 	const output = () => this.getNodeParameter('output', i, 'simplified') as string;
 	const fieldsQs = (): IDataObject => {
 		const type = FIELDS_TYPE[resource];
-		if (output() === 'raw') return { [`fields[${type}]`]: '@all' };
+		if (output() === 'raw' || output() === 'text') return { [`fields[${type}]`]: '@all' };
 		if (output() === 'selected') {
 			return {
 				[`fields[${type}]`]: String(this.getNodeParameter('fields', i))
@@ -273,10 +414,13 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 			};
 		}
 		// Without fields, Polarion sends only the ID; the basic fields of a part lack its text
-		return { [`fields[${type}]`]: resource === 'documentPart' ? '@all' : '@basic' };
+		return { [`fields[${type}]`]: ALL_FIELDS.includes(resource) ? '@all' : '@basic' };
 	};
-	const shape = (resources: IDataObject[]) =>
-		output() === 'raw' ? resources : resources.map(simplify);
+	const shape = (resources: IDataObject[]) => {
+		if (output() === 'raw') return resources;
+		const simplified = resources.map(simplify);
+		return output() === 'text' ? simplified.map(withPlainText) : simplified;
+	};
 	const limit = () =>
 		this.getNodeParameter('returnAll', i)
 			? Infinity
@@ -295,32 +439,47 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 
 	const project = String(this.getNodeParameter('project', i, '', { extractValue: true })).trim();
 	const items = `/projects/${seg(project)}/workitems`;
-	const workItem = () =>
-		`${items}/${seg(workItemIdIn(project, this.getNodeParameter('workItemId', i)))}`;
+	const workItemInput = () => this.getNodeParameter('workItemId', i, '', { extractValue: true });
+	const workItem = () => `${items}/${seg(workItemIdIn(project, workItemInput()))}`;
+	const readOptions = () => {
+		const { revision, sort } = this.getNodeParameter('readOptions', i, {}) as IDataObject;
+		const qs: IDataObject = {};
+		if (String(revision ?? '').trim()) qs.revision = String(revision).trim();
+		if (operation === 'getAll' && String(sort ?? '').trim()) qs.sort = String(sort).trim();
+		return qs;
+	};
 
 	if (resource === 'workItem') {
 		if (operation === 'get' || operation === 'update') {
 			if (operation === 'update') {
-				const { attributes, relationships } = workItemBody(
-					this.getNodeParameter('updateFields', i) as IDataObject,
-				);
-				if (!Object.keys(attributes).length && !Object.keys(relationships).length) {
+				const { workflowAction, ...fields } = this.getNodeParameter(
+					'updateFields',
+					i,
+				) as IDataObject;
+				const action = String(workflowAction ?? '').trim();
+				const { attributes, relationships } = workItemBody(fields);
+				if (!action && !Object.keys(attributes).length && !Object.keys(relationships).length) {
 					throw new NodeOperationError(this.getNode(), 'Add at least one field to update', {
 						itemIndex: i,
 					});
 				}
 				await polarionRequest.call(this, 'PATCH', workItem(), {
+					qs: action ? { workflowAction: action } : undefined,
+					// A workflow action can have done its work before the connection dropped
+					retry: !action,
 					body: {
 						data: {
 							type: 'workitems',
-							id: fullWorkItemId(project, this.getNodeParameter('workItemId', i)),
+							id: fullWorkItemId(project, workItemInput()),
 							attributes,
 							...(Object.keys(relationships).length ? { relationships } : {}),
 						},
 					},
 				});
 			}
-			const body = await polarionRequest.call(this, 'GET', workItem(), { qs: fieldsQs() });
+			const body = await polarionRequest.call(this, 'GET', workItem(), {
+				qs: { ...fieldsQs(), ...(operation === 'get' ? readOptions() : {}) },
+			});
 			return shape([body.data as IDataObject]);
 		}
 		if (operation === 'getAll') {
@@ -329,7 +488,7 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 				await polarionList.call(
 					this,
 					items,
-					{ ...(query ? { query } : {}), ...fieldsQs() },
+					{ ...(query ? { query } : {}), ...fieldsQs(), ...readOptions() },
 					limit(),
 				),
 			);
@@ -379,10 +538,28 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 					created.map((c) => c.id as string),
 				);
 			}
-			return created;
+			// Polarion answers with the ID only; read the new work item so that the output has its fields.
+			// If the read fails, return what Polarion sent: an exception here would make a retry create a duplicate.
+			const read: IDataObject[] = [];
+			for (const c of created) {
+				try {
+					const one = await polarionRequest.call(
+						this,
+						'GET',
+						`${items}/${seg(lastSegment(c.id))}`,
+						{
+							qs: fieldsQs(),
+						},
+					);
+					read.push(one.data as IDataObject);
+				} catch {
+					read.push(c);
+				}
+			}
+			return shape(read);
 		}
 		if (operation === 'delete') {
-			const id = fullWorkItemId(project, this.getNodeParameter('workItemId', i));
+			const id = fullWorkItemId(project, workItemInput());
 			await polarionRequest.call(this, 'DELETE', items, {
 				body: { data: [{ type: 'workitems', id }] },
 			});
@@ -390,50 +567,12 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 		}
 	}
 
-	if (resource === 'comment') {
-		const title = (this.getNodeParameter('commentTitle', i) as string).trim();
-		const body = await polarionRequest.call(this, 'POST', `${workItem()}/comments`, {
-			body: {
-				data: [
-					{
-						type: 'workitem_comments',
-						attributes: {
-							text: { type: 'text/html', value: this.getNodeParameter('text', i) },
-							...(title ? { title } : {}),
-						},
-					},
-				],
-			},
-		});
-		return body.data as IDataObject[];
-	}
-
-	if (resource === 'linkedWorkItem') {
-		const target = String(this.getNodeParameter('targetWorkItemId', i)).trim();
-		const body = await polarionRequest.call(this, 'POST', `${workItem()}/linkedworkitems`, {
-			body: {
-				data: [
-					{
-						type: 'linkedworkitems',
-						attributes: { role: (this.getNodeParameter('role', i) as string).trim() },
-						relationships: {
-							workItem: {
-								data: {
-									type: 'workitems',
-									id: target.includes('/') ? target : `${project}/${target}`,
-								},
-							},
-						},
-					},
-				],
-			},
-		});
-		return body.data as IDataObject[];
-	}
-
 	const item = { context: this, i, project, fieldsQs, shape, limit };
 	if (resource === 'document') return await documentOperation(item, operation);
 	if (resource === 'documentPart') return await documentPartOperation(item, operation);
+	if (resource === 'comment') return await commentOperation(item, operation);
+	if (resource === 'linkedWorkItem') return await linkOperation(item, operation);
+	if (resource === 'user') return await userOperation(item, operation);
 
 	throw new NodeOperationError(
 		this.getNode(),

@@ -31,7 +31,7 @@ function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {
 		getMode: () => mode,
 		getWorkflowStaticData: () => staticData,
 		getCurrentNodeParameter: (name) =>
-			({ project: 'P', space: 'S', documentName: 'D', type: 'task' })[name],
+			({ project: 'P', space: 'S', documentName: 'D', type: 'task', workItemId: 'WI-1' })[name],
 		helpers: {
 			httpRequestWithAuthentication: async (_name, options) => {
 				requests.push(options);
@@ -50,7 +50,9 @@ function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {
 				const list =
 					(options.method === 'POST' && !/\/actions\//.test(options.url)) ||
 					(options.method === 'GET' &&
-						/\/(projects|workitems|documents|spaces|parts)$/.test(options.url));
+						/\/(projects|workitems|documents|spaces|parts|comments|linkedworkitems|backlinkedworkitems|users|getWorkflowActions)$/.test(
+							options.url,
+						));
 				return { statusCode: 200, body: { data: list ? [item] : item } };
 			},
 			returnJsonArray: (items) => items.map((json) => ({ json })),
@@ -86,13 +88,67 @@ const runs = [
 		updateFields: { status: 'open' },
 	},
 	{ resource: 'workItem', operation: 'delete', workItemId: 'WI-1' },
+	{
+		resource: 'workItem',
+		operation: 'getAll',
+		returnAll: true,
+		query: '',
+		output: 'text',
+		readOptions: { revision: '12', sort: '-updated' },
+	},
+	{
+		resource: 'workItem',
+		operation: 'get',
+		workItemId: { __rl: true, mode: 'list', value: 'WI-1' },
+		readOptions: { revision: '12' },
+	},
+	{
+		resource: 'workItem',
+		operation: 'update',
+		workItemId: 'WI-1',
+		updateFields: { workflowAction: 'approve' },
+	},
+	{
+		resource: 'comment',
+		operation: 'create',
+		workItemId: 'WI-1',
+		text: 'x',
+		commentTitle: 'T',
+		replyTo: '1',
+	},
+	{ resource: 'comment', operation: 'getAll', workItemId: 'WI-1', returnAll: true },
+	{ resource: 'comment', operation: 'update', workItemId: 'WI-1', commentId: '1', resolved: true },
+	{
+		resource: 'linkedWorkItem',
+		operation: 'getAll',
+		workItemId: 'WI-1',
+		direction: 'outgoing',
+		returnAll: true,
+	},
+	{
+		resource: 'linkedWorkItem',
+		operation: 'getAll',
+		workItemId: 'WI-1',
+		direction: 'incoming',
+		returnAll: true,
+	},
+	{
+		resource: 'linkedWorkItem',
+		operation: 'delete',
+		workItemId: 'WI-1',
+		role: 'relates_to',
+		targetWorkItemId: 'Other/WI-2',
+	},
+	{ resource: 'user', operation: 'getAll', returnAll: false, limit: 5, userQuery: 'name:a*' },
+	{ resource: 'user', operation: 'get', userId: { __rl: true, mode: 'id', value: 'jdoe' } },
 	{ resource: 'comment', operation: 'create', workItemId: 'WI-1', text: 'x', commentTitle: '' },
 	{
 		resource: 'linkedWorkItem',
 		operation: 'create',
 		workItemId: 'WI-1',
 		role: 'relates_to',
-		targetWorkItemId: 'WI-2',
+		targetWorkItemId: { __rl: true, mode: 'list', value: 'WI-2' },
+		suspect: true,
 	},
 	{
 		resource: 'workItem',
