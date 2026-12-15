@@ -30,6 +30,8 @@ function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {
 		continueOnFail: () => false,
 		getMode: () => mode,
 		getWorkflowStaticData: () => staticData,
+		getCurrentNodeParameter: (name) =>
+			({ project: 'P', space: 'S', documentName: 'D', type: 'task' })[name],
 		helpers: {
 			httpRequestWithAuthentication: async (_name, options) => {
 				requests.push(options);
@@ -38,12 +40,22 @@ function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {
 					id: 'P/WI-1',
 					attributes: { updated: new Date().toISOString() },
 				};
+				if (/\/actions\/importWordDocument$/.test(options.url)) {
+					return { statusCode: 202, body: JSON.stringify({ data: { type: 'jobs', id: 'J1' } }) };
+				}
+				if (/\/jobs\/J1$/.test(options.url)) {
+					const attributes = { state: 'FINISHED', status: { type: 'OK' } };
+					return { statusCode: 200, body: { data: { type: 'jobs', id: 'J1', attributes } } };
+				}
 				const list =
-					options.method === 'POST' ||
-					(options.method === 'GET' && /\/(projects|workitems)$/.test(options.url));
+					(options.method === 'POST' && !/\/actions\//.test(options.url)) ||
+					(options.method === 'GET' &&
+						/\/(projects|workitems|documents|spaces|parts)$/.test(options.url));
 				return { statusCode: 200, body: { data: list ? [item] : item } };
 			},
 			returnJsonArray: (items) => items.map((json) => ({ json })),
+			assertBinaryData: () => ({ fileName: 'spec.docx', mimeType: 'application/octet-stream' }),
+			getBinaryDataBuffer: async () => Buffer.from('PK'),
 		},
 	};
 }
@@ -82,7 +94,95 @@ const runs = [
 		role: 'relates_to',
 		targetWorkItemId: 'WI-2',
 	},
+	{
+		resource: 'workItem',
+		operation: 'create',
+		type: 'task',
+		title: 'T',
+		additionalFields: { document: { __rl: true, mode: 'list', value: 'S/D' } },
+	},
 	{ resource: 'document', operation: 'get', space: '_default', documentName: 'DOC' },
+	{ resource: 'document', operation: 'getAll', returnAll: true, documentQuery: 'type:x' },
+	{
+		resource: 'document',
+		operation: 'create',
+		space: 'S',
+		newDocumentName: 'D',
+		documentTitle: '',
+		documentType: 'x',
+		documentFields: { status: 'draft' },
+	},
+	{
+		resource: 'document',
+		operation: 'update',
+		space: 'S',
+		documentName: 'D',
+		documentUpdateFields: { title: 'T' },
+	},
+	{
+		resource: 'document',
+		operation: 'importWord',
+		space: 'S',
+		newDocumentName: 'D',
+		documentTitle: 'T',
+		documentType: 'x',
+		binaryPropertyName: 'data',
+		importOptions: { configurationId: 'c' },
+	},
+	{ resource: 'documentPart', operation: 'getAll', space: 'S', documentName: 'D', returnAll: true },
+	{
+		resource: 'documentPart',
+		operation: 'get',
+		space: 'S',
+		documentName: 'D',
+		partId: 'heading_WI-1',
+	},
+	{
+		resource: 'documentPart',
+		operation: 'delete',
+		space: 'S',
+		documentName: 'D',
+		partId: 'heading_WI-1',
+	},
+	{
+		resource: 'documentPart',
+		operation: 'move',
+		space: 'S',
+		documentName: 'D',
+		partId: 'workitem_WI-2',
+		parentPart: 'heading_WI-1',
+		position: 'before',
+		referencePart: 'workitem_WI-3',
+	},
+	{
+		resource: 'documentPart',
+		operation: 'create',
+		space: 'S',
+		documentName: 'D',
+		partType: 'heading',
+		headingText: 'H',
+		level: 1,
+		position: 'after',
+		referencePart: 'polarion_1',
+	},
+	{
+		resource: 'documentPart',
+		operation: 'create',
+		space: 'S',
+		documentName: 'D',
+		partType: 'normal',
+		content: '<p>x</p>',
+		position: 'end',
+	},
+	{
+		resource: 'documentPart',
+		operation: 'create',
+		space: 'S',
+		documentName: 'D',
+		partType: 'workitem',
+		workItemId: 'WI-1',
+		position: 'end',
+	},
 ];
 
 test('every request of the nodes is in the Polarion REST API description', async () => {
@@ -95,8 +195,12 @@ test('every request of the nodes is in the Polarion REST API description', async
 	const staticData = { checkpoint: new Date(Date.now() - 60_000).toISOString(), seen: [] };
 	await trigger.poll.call(context(parameters, requests, { staticData }));
 	await trigger.poll.call(context(parameters, requests, { mode: 'manual' }));
+	const { listSearch, loadOptions } = new Polarion().methods;
+	for (const method of [...Object.values(listSearch), ...Object.values(loadOptions)]) {
+		await method.call(context({}, requests));
+	}
 
-	assert.ok(requests.length >= runs.length + 3);
+	assert.ok(requests.length >= runs.length + 3 + 12);
 	for (const { method, url, qs = {} } of requests) {
 		const operation = operationFor(method, url);
 		assert.ok(operation, `${method} ${url} is not in the API description`);

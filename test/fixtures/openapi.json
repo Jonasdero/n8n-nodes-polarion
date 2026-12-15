@@ -9,6 +9,24 @@
 	},
 	"openapi": "3.0.1",
 	"paths": {
+		"/jobs/{jobId}": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "jobId"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					}
+				]
+			}
+		},
 		"/projects": {
 			"get": {
 				"parameters": [
@@ -44,14 +62,6 @@
 			}
 		},
 		"/projects/{projectId}": {
-			"delete": {
-				"parameters": [
-					{
-						"in": "path",
-						"name": "projectId"
-					}
-				]
-			},
 			"get": {
 				"parameters": [
 					{
@@ -72,11 +82,233 @@
 					}
 				]
 			},
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			},
 			"patch": {
 				"parameters": [
 					{
 						"in": "path",
 						"name": "projectId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/documents": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "query"
+					},
+					{
+						"in": "query",
+						"name": "sort"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/enumerations/{enumContext}/{enumName}/{targetType}": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "enumContext"
+					},
+					{
+						"in": "path",
+						"name": "enumName"
+					},
+					{
+						"in": "path",
+						"name": "targetType"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					}
+				]
+			},
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "enumContext"
+					},
+					{
+						"in": "path",
+						"name": "enumName"
+					},
+					{
+						"in": "path",
+						"name": "targetType"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "enumContext"
+					},
+					{
+						"in": "path",
+						"name": "enumName"
+					},
+					{
+						"in": "path",
+						"name": "targetType"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/spaces": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			},
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/spaces/{spaceId}/documents": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "query"
+					},
+					{
+						"in": "query",
+						"name": "sort"
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/spaces/{spaceId}/documents/actions/importWordDocument": {
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
 					}
 				]
 			}
@@ -131,15 +363,149 @@
 				]
 			}
 		},
-		"/projects/{projectId}/workitems": {
+		"/projects/{projectId}/spaces/{spaceId}/documents/{documentName}/parts": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					},
+					{
+						"in": "path",
+						"name": "documentName"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					},
+					{
+						"in": "path",
+						"name": "documentName"
+					}
+				]
+			},
 			"delete": {
 				"parameters": [
 					{
 						"in": "path",
 						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					},
+					{
+						"in": "path",
+						"name": "documentName"
 					}
 				]
 			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					},
+					{
+						"in": "path",
+						"name": "documentName"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/spaces/{spaceId}/documents/{documentName}/parts/{partId}": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					},
+					{
+						"in": "path",
+						"name": "documentName"
+					},
+					{
+						"in": "path",
+						"name": "partId"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/spaces/{spaceId}/documents/{documentName}/parts/{partId}/actions/move": {
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					},
+					{
+						"in": "path",
+						"name": "documentName"
+					},
+					{
+						"in": "path",
+						"name": "partId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/workitems": {
 			"get": {
 				"parameters": [
 					{
@@ -176,6 +542,22 @@
 					}
 				]
 			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			},
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			},
 			"patch": {
 				"parameters": [
 					{
@@ -189,14 +571,6 @@
 					{
 						"in": "query",
 						"name": "changeTypeTo"
-					}
-				]
-			},
-			"post": {
-				"parameters": [
-					{
-						"in": "path",
-						"name": "projectId"
 					}
 				]
 			}
@@ -294,18 +668,6 @@
 			}
 		},
 		"/projects/{projectId}/workitems/{workItemId}/linkedworkitems": {
-			"delete": {
-				"parameters": [
-					{
-						"in": "path",
-						"name": "projectId"
-					},
-					{
-						"in": "path",
-						"name": "workItemId"
-					}
-				]
-			},
 			"get": {
 				"parameters": [
 					{
@@ -339,6 +701,18 @@
 				]
 			},
 			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					}
+				]
+			},
+			"delete": {
 				"parameters": [
 					{
 						"in": "path",

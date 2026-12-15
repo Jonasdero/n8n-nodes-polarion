@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Document: list, create and update documents. Import From Word creates a document from a .docx file and waits for the import.
+- Document Part: get and list the parts of a document, add headings, text and work items, move work items, delete parts.
+- Work Item Create: the option Document creates the work item in a document and shows it at the end of the document.
+- The editor lists spaces, documents and parts, and loads work item types, statuses, priorities, severities, link roles, document types and document statuses from the project.
+- When Polarion does not know a document operation, the message names the Polarion version that it needs.
+
 ## 0.1.0
 
 - Polarion API credential: Polarion URL in any common form, personal access token, option to ignore TLS certificate issues. The HTTP Request node can use the credential for every other endpoint of the REST API.
