@@ -90,6 +90,7 @@ async execute(
   	error instanceof NodeApiError || error instanceof NodeOperationError
   		? error
   		: new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
+  throw failure;
   ```
 
 - A helper outside `execute()` can throw `Error`. Each caller in `execute()`

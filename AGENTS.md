@@ -4,7 +4,8 @@
 
 This section applies to people and to AI coding agents. It has priority over
 the general n8n text below. The commands in this section and in `docs/` are
-exact: run them as written.
+exact: run them as written, and replace each value in angle brackets, such
+as `<merge-commit-sha>`.
 
 ### Setup and gate
 
@@ -15,7 +16,7 @@ exact: run them as written.
   npm ci --ignore-scripts
   npm run lint
   npm run build && npm test
-  git diff --name-only --diff-filter=d origin/main...HEAD | xargs npx prettier --check --ignore-unknown
+  git diff -z --name-only --diff-filter=d origin/main...HEAD | xargs -0 npx prettier --check --ignore-unknown
   ```
   The last command checks the files that your commits change. Commit first.
 - CI also checks that `package.json` has no runtime `dependencies` and runs

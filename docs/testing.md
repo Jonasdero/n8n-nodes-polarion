@@ -54,13 +54,14 @@ Create a personal access token for a test user. The user needs read and write ac
 
 Without the three required variables, the test skips.
 
+Give the token through the environment of your shell or a secret store. Do not write it into a file in the repository, a script or a log. Use HTTPS for a test server that is not on your computer. The first command reads the token at a prompt, so that it stays out of the shell history:
+
 ```sh
+read -rs POLARION_TOKEN && export POLARION_TOKEN
 npm run build
 POLARION_URL=http://localhost:8080 POLARION_PROJECT=MyProject \
   POLARION_VERSION=2612 npm run test:integration
 ```
-
-Give the token through the environment of your shell or a secret store. Do not write it into a file in the repository, a script or a log. To keep it out of the shell history, type it at a prompt: `read -rs POLARION_TOKEN && export POLARION_TOKEN`. Use HTTPS for a test server that is not on your computer.
 
 ## Check in n8n
 
