@@ -53,8 +53,11 @@ as `<merge-commit-sha>`.
   goes through a pull request to `main`. Never push to `main`. Do not add
   lines that name an AI tool, a model or a reviewer to commits or pull
   requests.
-- **Release:** a version bump with a `CHANGELOG.md` section in a pull
-  request, then a tag on the merge commit. Never publish from a computer.
+- **Branches and releases:** trunk-based. Each change goes in a pull request
+  to `main`; there is no `dev` branch. Only a version tag makes a new npm
+  version. A release collects several changes: a version bump with a
+  `CHANGELOG.md` section in a pull request, then a tag on the merge commit.
+  Never publish from a computer.
   Details: [docs/github-actions.md](docs/github-actions.md#release-a-version).
 
 ### Actions only on request of the maintainer

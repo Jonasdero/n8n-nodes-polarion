@@ -29,7 +29,7 @@ What the tests do not prove:
 - A bug fix: add a test that fails without the fix.
 - A parameter that changes its type: test the old and the new value shape ([.agents/versioning.md](../.agents/versioning.md#in-this-repository)).
 - A change of the trigger: extend `test/trigger.test.mjs`.
-- An operation that needs a newer Polarion release: name the release in the section Compatibility of the README.
+- An operation that needs a newer Polarion release: name the release in the section "Polarion versions" of the README.
 
 ## Integration test
 
@@ -37,7 +37,7 @@ The integration test changes data on the server. Use a test server and a test pr
 
 The test does these things on the server:
 
-- It creates, changes and deletes work items. With `POLARION_LINK_TARGET`, it also links them. When a test fails in the middle, a work item can stay. Delete it by hand.
+- It creates, changes, links and deletes work items, adds comments, and runs workflow actions on them. When a test fails in the middle, a work item can stay. Delete it by hand.
 - It creates documents named `n8n-test-<time>`. The REST API cannot delete documents, so they stay. Delete them in Polarion.
 
 Create a personal access token for a test user. The user needs read and write access to the test project only.
@@ -49,7 +49,7 @@ Create a personal access token for a test user. The user needs read and write ac
 | `POLARION_PROJECT`       | yes      | ID of the test project                                                                                                                                                     |
 | `POLARION_VERSION`       | no       | release of the test server, for example `2304`. Default `2612`. Set it when the server has another release: it decides which document operations the test expects to work. |
 | `POLARION_TYPE`          | no       | work item type to create. Default `task`.                                                                                                                                  |
-| `POLARION_LINK_TARGET`   | no       | ID of a work item to link to. Without it, the test does not check links.                                                                                                   |
+| `POLARION_LINK_TARGET`   | no       | ID of an existing work item to link to. Without it, the first test links only work items that it creates.                                                                  |
 | `POLARION_DOCUMENT_TYPE` | no       | document type. Default: the first type of the project.                                                                                                                     |
 
 Without the three required variables, the test skips.

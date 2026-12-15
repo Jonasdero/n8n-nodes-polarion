@@ -2,11 +2,11 @@
 
 This repository uses GitHub Actions to check each change and to publish the package to npm. This page tells what each workflow does, why it does it, and how to release a version.
 
-| File                                                                | Runs on                                | Does                                                             |
-| ------------------------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------- |
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)           | each pull request, each push to `main` | lint, build and tests                                            |
-| [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) | a pushed version tag such as `0.2.0`   | checks the tag, runs the tests, publishes to npm                 |
-| [`.github/dependabot.yml`](../.github/dependabot.yml)               | a schedule                             | opens pull requests for new versions of dependencies and actions |
+| File                                                                | Runs on                                | Does                                                                           |
+| ------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)           | each pull request, each push to `main` | lint, build and tests                                                          |
+| [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) | a pushed version tag such as `0.2.0`   | checks the tag and the dependency signatures, runs the tests, publishes to npm |
+| [`.github/dependabot.yml`](../.github/dependabot.yml)               | a schedule                             | opens pull requests for new versions of dependencies and actions               |
 
 ## CI
 
@@ -29,8 +29,9 @@ The workflow has these steps:
 
 1. **Check tag, version and branch.** The tag must be the same as `version` in `package.json`, and the tagged commit must be on `main`. So a typing error in the tag, or a tag on a commit that is not on `main`, stops the run before anything goes to npm. The step also prints the npm version (trusted publishing needs npm 11.5.1 or later).
 2. **Install dependencies**, as in CI.
-3. **Run tests**: build and `npm test`.
-4. **Publish**: `npm run release`. In GitHub Actions, `n8n-node release` runs lint and build again, then `npm publish` with provenance.
+3. **Verify dependency signatures**: `npm audit signatures` checks that each installed package has a valid registry signature, and checks the provenance attestations that packages have. A package with an invalid signature stops the run before the build.
+4. **Run tests**: build and `npm test`.
+5. **Publish**: `npm run release`. In GitHub Actions, `n8n-node release` runs lint and build again, then `npm publish` with provenance.
 
 The job has `id-token: write`. GitHub then gives the job a short-lived OIDC token. npm uses it to sign the provenance statement and, with trusted publishing, to log in.
 
@@ -48,6 +49,8 @@ npm sets up a trusted publisher in the settings of an existing package. So the f
 Details: [npm trusted publishers](https://docs.npmjs.com/trusted-publishers).
 
 ### Release a version
+
+The repository is trunk-based. Each change goes in a pull request to `main`. There is no `dev` branch. Only a version tag makes a new version on npm. Tag a release when several changes on `main` are ready together, not after each pull request.
 
 Only the maintainer runs these steps.
 
@@ -93,6 +96,10 @@ Dependabot proposes no new major version of two packages:
 - `typescript`: the lint of `@n8n/node-cli` runs on typescript-eslint, which supports TypeScript below 6.1.
 
 Each update is a normal pull request, and CI runs on it. Before you merge, read the release notes of the update. For a new major version of `n8n-workflow` or `@n8n/node-cli`, also test the nodes in n8n (`npm run dev`).
+
+## Socket.dev
+
+The [Socket.dev GitHub app](https://socket.dev) checks each pull request that changes dependencies, also the pull requests of Dependabot. It reports risky changes, such as new install scripts or known malware. The app is free for public repositories. Read its report before you merge a dependency update.
 
 ## Pinned versions
 
