@@ -423,7 +423,15 @@ test('turns custom field values into the form Polarion expects', () => {
 	assert.deepEqual(customValue('text/html', '<b>a</b>'), { type: 'text/html', value: '<b>a</b>' });
 	assert.equal(customValue('boolean', 'true'), true);
 	assert.equal(customValue('boolean', false), false);
-	assert.equal(customValue('integer', '4.7'), 4);
+	assert.equal(customValue('boolean', 'FALSE'), false);
+	assert.throws(() => customValue('boolean', 'yes'), /not true or false/);
+	assert.equal(customValue('integer', '47'), 47);
+	assert.throws(() => customValue('integer', '4.7'), /not a whole number/);
+	assert.throws(() => customValue('integer', '9007199254740993'), /not a whole number/);
+	assert.throws(() => customValue('float', 'Infinity'), /not a number/);
+	assert.throws(() => customValue('float', true), /not a number/);
+	assert.throws(() => customValue('date', '2026-02-31'), /not a date/);
+	assert.throws(() => customValue('date', 'tomorrow'), /not a date/);
 	assert.equal(customValue('float', 4.5), 4.5);
 	assert.equal(customValue('currency', '12.30'), 12.3);
 	assert.throws(() => customValue('integer', 'x'), /not a number/);
@@ -445,9 +453,17 @@ test('reads the file name of a download from unusual headers', () => {
 	);
 	assert.equal(fileNameOf("attachment; filename*=UTF-8''%C3%84.txt"), 'Ä.txt');
 	assert.equal(fileNameOf('inline'), '');
+	assert.equal(fileNameOf('attachment; xfilename=evil.txt; filename=real.txt'), 'real.txt');
 });
 
 test('a custom date from a Date object keeps the local calendar day', () => {
-	assert.equal(customValue('date', new Date(2026, 4, 2, 0, 30)), '2026-05-02');
-	assert.equal(fileNameOf('attachment; xfilename=evil.txt; filename=real.txt'), 'real.txt');
+	// UTC+14: the UTC day of local midnight is the day before, also on a CI runner in UTC
+	const tz = process.env.TZ;
+	process.env.TZ = 'Pacific/Kiritimati';
+	try {
+		assert.equal(customValue('date', new Date(2026, 4, 2, 0, 30)), '2026-05-02');
+	} finally {
+		if (tz === undefined) delete process.env.TZ;
+		else process.env.TZ = tz;
+	}
 });

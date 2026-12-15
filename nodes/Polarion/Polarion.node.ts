@@ -196,7 +196,7 @@ export class Polarion implements INodeType {
 					results: runs.map((r) => {
 						const id = lastSegment(r.id);
 						const title = (r.attributes as IDataObject)?.title as string | undefined;
-						return { name: title && title !== id ? `${id} – ${title}` : id, value: id };
+						return { name: title && title !== id ? `${id} – ${title}` : id, value: r.id as string };
 					}),
 				};
 			},
@@ -414,7 +414,7 @@ export class Polarion implements INodeType {
 					const fileName = (attributes.fileName as string) || lastSegment(a.id);
 					return {
 						name: attributes.title ? `${attributes.title as string} (${fileName})` : fileName,
-						value: lastSegment(a.id),
+						value: a.id as string,
 					};
 				});
 			},
@@ -432,7 +432,7 @@ export class Polarion implements INodeType {
 				return templates
 					.map((t) => ({
 						name: ((t.attributes as IDataObject)?.title as string) || lastSegment(t.id),
-						value: lastSegment(t.id),
+						value: t.id as string,
 					}))
 					.sort((a, b) => a.name.localeCompare(b.name));
 			},

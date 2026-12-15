@@ -74,10 +74,17 @@ export async function testRunOperation(item: Item, operation: string): Promise<I
 	if (operation === 'create') {
 		const id = value(item, 'newTestRunId');
 		const template = value(item, 'template');
-		const attributes = {
-			...attributesOf(context.getNodeParameter('testRunFields', i, {}) as IDataObject),
-			...(id ? { id } : {}),
-		};
+		const attributes = attributesOf(
+			context.getNodeParameter('testRunFields', i, {}) as IDataObject,
+		);
+		if (id && 'id' in attributes) {
+			throw new NodeOperationError(
+				context.getNode(),
+				'The test run ID is set twice: in Test Run ID and in Custom Attributes (JSON)',
+				{ itemIndex: i },
+			);
+		}
+		if (id) attributes.id = id;
 		const body = await polarionRequest.call(context, 'POST', runs, {
 			since: SINCE,
 			body: {
@@ -156,8 +163,21 @@ export async function testRunOperation(item: Item, operation: string): Promise<I
 				itemIndex: i,
 			});
 		}
-		await waitForJob.call(context, jobId, Number(options.timeout ?? 10) * 60_000);
-		return await read(run);
+		try {
+			await waitForJob.call(context, jobId, Number(options.timeout ?? 10) * 60_000);
+		} catch (cause) {
+			throw new NodeOperationError(
+				context.getNode(),
+				`xUnit import job ${jobId}: ${(cause as Error).message} Check the test run in Polarion before you run the node again.`,
+				{ itemIndex: i },
+			);
+		}
+		// The import is done: a failed read must not fail the item, a retry would import again
+		try {
+			return await read(run);
+		} catch {
+			return item.shape([{ type: 'testruns', id: `${project}/${run}` }]);
+		}
 	}
 
 	throw new NodeOperationError(

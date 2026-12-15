@@ -719,7 +719,7 @@ test(
 
 			const found = (await load('searchTestRuns', {}, 'n8n')).results;
 			assert.ok(
-				found.some((r) => r.value === `n8n run ${stamp}`),
+				found.some((r) => r.value === `${POLARION_PROJECT}/n8n run ${stamp}`),
 				JSON.stringify(found),
 			);
 

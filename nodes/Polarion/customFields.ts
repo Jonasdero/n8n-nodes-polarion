@@ -154,13 +154,21 @@ export function customValue(kind: string, input: unknown): unknown {
 	if (kind === 'text' || kind === 'text/html') {
 		return { type: kind === 'text' ? 'text/plain' : 'text/html', value: String(input) };
 	}
-	if (kind === 'boolean') return input === true || String(input).toLowerCase() === 'true';
+	if (kind === 'boolean') {
+		const text = String(input).trim().toLowerCase();
+		if (text !== 'true' && text !== 'false')
+			throw new Error(`"${String(input)}" is not true or false`);
+		return text === 'true';
+	}
 	if (['integer', 'float', 'currency'].includes(kind)) {
 		const number = Number(input);
-		if (String(input).trim() === '' || Number.isNaN(number)) {
+		if (typeof input === 'boolean' || String(input).trim() === '' || !Number.isFinite(number)) {
 			throw new Error(`"${String(input)}" is not a number`);
 		}
-		return kind === 'integer' ? Math.trunc(number) : number;
+		if (kind === 'integer' && !Number.isSafeInteger(number)) {
+			throw new Error(`"${String(input)}" is not a whole number`);
+		}
+		return number;
 	}
 	if (kind === 'date') {
 		// A Date is a moment: its calendar day is the day where n8n runs, not the day in UTC
@@ -168,7 +176,12 @@ export function customValue(kind: string, input: unknown): unknown {
 			const pad = (n: number) => String(n).padStart(2, '0');
 			return `${input.getFullYear()}-${pad(input.getMonth() + 1)}-${pad(input.getDate())}`;
 		}
-		return String(input).slice(0, 10);
+		const day = String(input).slice(0, 10);
+		const parsed = new Date(`${day}T00:00:00Z`);
+		if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) {
+			throw new Error(`"${String(input)}" is not a date such as 2026-12-31`);
+		}
+		return day;
 	}
 	if (kind === 'date-time') {
 		const date = new Date(input as string);
@@ -208,8 +221,15 @@ export async function customAttributes(
 	const kinds = await cache.get(key)!;
 	const attributes: IDataObject = {};
 	for (const [id, input] of values) {
+		if (!kinds[id]) {
+			throw new NodeOperationError(
+				this.getNode(),
+				`Custom field ${id} is not a field of work item type ${typeId} that the mapper can set. Set it in Custom Attributes (JSON).`,
+				{ itemIndex: i },
+			);
+		}
 		try {
-			attributes[id] = customValue(kinds[id] ?? 'string', input) as IDataObject[string];
+			attributes[id] = customValue(kinds[id], input) as IDataObject[string];
 		} catch (cause) {
 			throw new NodeOperationError(
 				this.getNode(),

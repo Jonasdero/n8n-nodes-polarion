@@ -104,7 +104,10 @@ const testRunFields: INodeProperties[] = [
 		displayName: 'Status Name or ID',
 		name: 'status',
 		type: 'options',
-		typeOptions: { loadOptionsMethod: 'getTestRunStatuses' },
+		typeOptions: {
+			loadOptionsMethod: 'getTestRunStatuses',
+			loadOptionsDependsOn: ['project.value'],
+		},
 		default: '',
 		description:
 			'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
