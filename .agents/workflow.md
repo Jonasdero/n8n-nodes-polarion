@@ -1,14 +1,15 @@
 # Workflow
 
 ## How to work on this project
+
 When asked to build or update a node in this project, follow these steps:
 
 1. Clarify the requirements. Ask for (if not already provided):
    - Which resources and operations the node needs to have
    - The authentication method (API key, OAuth2, etc)
    - Example use case or sample payloads, if available
-   Do this **only** if there are multiple options **after** gathering
-   information and you are not sure which to pick
+     Do this **only** if there are multiple options **after** gathering
+     information and you are not sure which to pick
 2. Decide on the node style (declarative vs programmatic):
    - Prefer declarative-style nodes when:
      - The integration is mostly simple HTTP/REST requests and responses
@@ -33,6 +34,7 @@ When asked to build or update a node in this project, follow these steps:
    - Other files with helpers and extracted functions/classes
    - `package.json` (`n8n.nodes` and `n8n.credentials` entries)
 5. Quality checks:
+   - Run the gate in `AGENTS.md`, section "Way of working"
    - Build the project to ensure it actually builds
    - Run the linter to make sure that there aren't any warnings or
      errors
@@ -49,6 +51,7 @@ When asked to build or update a node in this project, follow these steps:
    - Verify
 
 ## Development guidelines
+
 - Use the `n8n-node` CLI tool **whenever possible**, so for stuff like building
   a node, using dev mode with hot-reload linting, etc. Using this tool is the
   best way to make sure the code is of high quality and complies with n8n's
@@ -69,9 +72,11 @@ When asked to build or update a node in this project, follow these steps:
   CHANGELOG.md** in the root of the repository
 
 ## CLI
+
 This project uses n8n's CLI tool for developing community nodes: `n8n-node`. It
 is available as a dev dependency and `package.json` has some aliases for common
 commands. Short overview of the commands:
+
 - `n8n-node dev` - run n8n with your node in development mode with hot reload.
   This command starts n8n in a container on `http://localhost:5678` so that the
   user can manually test the node. It mounts the project into n8n's custom nodes
@@ -92,11 +97,6 @@ commands. Short overview of the commands:
   `n8n-node cloud-support enable` to enable strict mode + default ESLint config
   or `n8n-node cloud-support disable` to allow custom ESLint config (disables
   cloud eligibility)
-- `n8n-node release` - publish your community node package to npm.
-  This command handles the complete release process using `release-it`:
-  - Builds the node
-  - Runs linting checks
-  - Updates changelog
-  - Creates git tags
-  - Creates GitHub releases
-  - Publishes to npm
+- `n8n-node release` - do **not** run it on your computer. In this repository,
+  only the publish workflow runs it, after a maintainer pushes a version tag.
+  See [docs/github-actions.md](../docs/github-actions.md#release-a-version).
