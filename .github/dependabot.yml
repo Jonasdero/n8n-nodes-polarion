@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    groups:
+      minor-and-patch:
+        update-types: ['minor', 'patch']
+    ignore:
+      # n8n-workflow gives the types of the n8n release this node supports; raise it with n8n, not before
+      - dependency-name: 'n8n-workflow'
+        update-types: ['version-update:semver-major']
+      # The lint of @n8n/node-cli runs on typescript-eslint, which supports TypeScript below 6.1; raise by hand
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'monthly'

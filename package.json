@@ -1,0 +1,64 @@
+{
+  "name": "n8n-nodes-polarion",
+  "version": "0.1.0",
+  "description": "n8n nodes for Siemens Polarion ALM: read, create, update and delete work items, comments, links and documents through the Polarion REST API, and start workflows on changed work items",
+  "license": "MIT",
+  "homepage": "https://github.com/Jonasdero/n8n-nodes-polarion#readme",
+  "keywords": [
+    "n8n-community-node-package",
+    "n8n",
+    "polarion",
+    "siemens",
+    "alm",
+    "requirements",
+    "work-items"
+  ],
+  "author": {
+    "name": "Jonasdero",
+    "email": "Jonasdero@users.noreply.github.com",
+    "url": "https://github.com/Jonasdero"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jonasdero/n8n-nodes-polarion.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Jonasdero/n8n-nodes-polarion/issues"
+  },
+  "scripts": {
+    "build": "n8n-node build",
+    "build:watch": "tsc --watch",
+    "dev": "n8n-node dev",
+    "lint": "n8n-node lint",
+    "lint:fix": "n8n-node lint --fix",
+    "release": "n8n-node release",
+    "prepublishOnly": "n8n-node prerelease",
+    "test": "node --test test/*.test.mjs",
+    "test:integration": "node --test test/integration/*.test.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": [
+      "dist/credentials/PolarionApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Polarion/Polarion.node.js",
+      "dist/nodes/PolarionTrigger/PolarionTrigger.node.js"
+    ]
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "1.6.3",
+    "eslint": "10.17.0",
+    "n8n-workflow": "2.50.11",
+    "prettier": "3.10.3",
+    "release-it": "21.2.0",
+    "typescript": "5.9.3"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}

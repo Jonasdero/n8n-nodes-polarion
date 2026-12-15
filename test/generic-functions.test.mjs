@@ -1,0 +1,234 @@
+// Runs against the build: npm run build && npm test
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+	describeFailure,
+	MAX_PAGES,
+	paginate,
+	restBaseUrl,
+	seg,
+	simplify,
+	workItemBody,
+	workItemIdIn,
+} from '../dist/nodes/Polarion/GenericFunctions.js';
+
+test('builds the REST address from what people type', () => {
+	for (const url of [
+		'https://alm.example.com',
+		'https://alm.example.com/',
+		'https://alm.example.com/polarion',
+		'https://alm.example.com/polarion/',
+		' https://alm.example.com/polarion/rest/v1/ ',
+	]) {
+		assert.equal(restBaseUrl(url), 'https://alm.example.com/polarion/rest/v1');
+	}
+	assert.equal(restBaseUrl('http://10.0.0.5:8080'), 'http://10.0.0.5:8080/polarion/rest/v1');
+	// A server whose host name is "polarion"
+	assert.equal(restBaseUrl('http://polarion'), 'http://polarion/polarion/rest/v1');
+	assert.equal(restBaseUrl('http://polarion/polarion/'), 'http://polarion/polarion/rest/v1');
+});
+
+test('takes the work item ID with or without its project', () => {
+	assert.equal(workItemIdIn('Drive', 'WI-1'), 'WI-1');
+	assert.equal(workItemIdIn('Drive', ' Drive/WI-1 '), 'WI-1');
+	// The selected project must not silently change another item with the same short ID
+	assert.throws(() => workItemIdIn('Drive', 'Other/WI-1'), /belongs to project "Other"/);
+	assert.throws(() => workItemIdIn('Drive', ''), /empty/);
+	assert.throws(() => workItemIdIn('Drive', 'Drive/'), /empty/);
+});
+
+test('keeps each value in its path segment', () => {
+	assert.equal(seg('a/b?c#d'), 'a%2Fb%3Fc%23d');
+	// URL parsers resolve `.` and `..`, also as %2E
+	assert.throws(() => seg('..'), /not a valid ID/);
+	assert.throws(() => seg(' . '), /not a valid ID/);
+	assert.equal(seg('v1.2'), 'v1.2');
+});
+
+test('simplifies a JSON:API resource without losing a clashing attribute', () => {
+	const resource = {
+		type: 'workitems',
+		id: 'Drive/WI-1',
+		attributes: { id: 'WI-1', title: 'Brake', type: 'requirement', relationships: 'x' },
+		relationships: {
+			author: { data: { type: 'users', id: 'jdoe' } },
+			assignee: {
+				data: [
+					{ type: 'users', id: 'a' },
+					{ type: 'users', id: 'b' },
+				],
+			},
+			project: { data: null },
+			comments: { links: { related: 'https://example.com' } },
+		},
+		links: { self: 'https://example.com' },
+	};
+	assert.deepEqual(simplify(resource), {
+		id: 'Drive/WI-1',
+		attribute_id: 'WI-1',
+		title: 'Brake',
+		type: 'requirement',
+		attribute_relationships: 'x',
+		relationships: { author: 'jdoe', assignee: ['a', 'b'], project: null },
+	});
+	assert.deepEqual(simplify({ id: 'p', attributes: { id: 'p', name: 'P' } }), {
+		id: 'p',
+		name: 'P',
+	});
+});
+
+const pages = (sizes, { links = true } = {}) => {
+	let n = 0;
+	const calls = [];
+	const fetchPage = async (page, size) => {
+		calls.push([page, size]);
+		const count = sizes[page - 1] ?? 0;
+		const data = Array.from({ length: count }, () => ({ id: `I-${++n}` }));
+		const body = { data };
+		if (links) body.links = page < sizes.length ? { next: `?page=${page + 1}` } : {};
+		return body;
+	};
+	return { fetchPage, calls };
+};
+
+test('reads pages until the last one', async () => {
+	const { fetchPage, calls } = pages([100, 100, 30]);
+	assert.equal((await paginate(fetchPage, Infinity)).length, 230);
+	assert.deepEqual(calls, [
+		[1, 100],
+		[2, 100],
+		[3, 100],
+	]);
+});
+
+test('stops at the limit, keeping the page size for every page', async () => {
+	const { fetchPage, calls } = pages([7, 7, 7, 7]);
+	assert.equal((await paginate(fetchPage, 7)).length, 7);
+	assert.deepEqual(calls, [[1, 7]]);
+	const second = pages([100, 100, 100]);
+	assert.equal((await paginate(second.fetchPage, 150)).length, 150);
+	assert.deepEqual(second.calls, [
+		[1, 100],
+		[2, 100],
+	]);
+});
+
+test('stops on an empty page and a missing next link', async () => {
+	assert.equal((await paginate(pages([]).fetchPage, Infinity)).length, 0);
+	// Full pages but no next link
+	const full = async (page) => ({
+		data: Array.from({ length: 100 }, (_, i) => ({ id: `${page}-${i}` })),
+		links: {},
+	});
+	assert.equal((await paginate(full, Infinity)).length, 100);
+	// Without links at all: the short page ends the list
+	assert.equal((await paginate(pages([100, 5], { links: false }).fetchPage, Infinity)).length, 105);
+});
+
+test('continues after a short page with a next link', async () => {
+	// The administrator set a smaller page limit than the node asks for
+	const { fetchPage, calls } = pages([50, 50, 20]);
+	assert.equal((await paginate(fetchPage, Infinity)).length, 120);
+	assert.equal(calls.length, 3);
+});
+
+test('fails instead of returning part of the list', async () => {
+	// A server that ignores page[number] sends page 1 again
+	const same = async () => ({
+		data: Array.from({ length: 100 }, (_, i) => ({ id: `I-${i}` })),
+		links: { next: '?' },
+	});
+	await assert.rejects(paginate(same, Infinity), /same page/);
+	await assert.rejects(
+		paginate(async () => ({ errors: [] }), Infinity),
+		/no list/,
+	);
+});
+
+test('stops after the page the caller marks as the last one', async () => {
+	const { fetchPage, calls } = pages([100, 100, 100]);
+	const items = await paginate(fetchPage, Infinity, (page) => page.some((i) => i.id === 'I-150'));
+	assert.equal(items.length, 200);
+	assert.equal(calls.length, 2);
+});
+
+test('fails instead of truncating a list longer than the page bound', async () => {
+	let n = 0;
+	const endless = async (page, size) => {
+		n++;
+		return {
+			data: Array.from({ length: size }, (_, i) => ({ id: `${page}-${i}` })),
+			links: { next: '?' },
+		};
+	};
+	await assert.rejects(paginate(endless, Infinity), /more than/);
+	assert.equal(n, MAX_PAGES);
+});
+
+test('explains failures with the text Polarion sends', () => {
+	assert.match(
+		describeFailure(400, {
+			errors: [
+				{
+					status: '400',
+					title: 'Bad Request',
+					detail: 'Unknown field x',
+					source: { pointer: '/data/attributes/x' },
+				},
+			],
+		}).message,
+		/Unknown field x \(\/data\/attributes\/x\)/,
+	);
+	assert.match(describeFailure(401, {}).message, /token/);
+	assert.match(describeFailure(403, {}).description, /permissions/);
+	assert.match(describeFailure(404, {}).description, /case-sensitive/);
+	assert.match(describeFailure(200, '<html>login</html>').message, /web page/);
+	assert.match(describeFailure(502, '').message, /HTTP 502/);
+	// Host header not safelisted: Polarion sends only the title
+	assert.match(
+		describeFailure(400, { errors: [{ status: '400', title: 'Bad Request' }] }).description,
+		/safeListedHosts/,
+	);
+	for (const status of [400, 401, 403, 404, 500]) {
+		assert.doesNotMatch(describeFailure(status, {}).message, /error|problem|failure|mistake/i);
+	}
+});
+
+test('builds work item attributes and relationships from the fields', () => {
+	assert.deepEqual(
+		workItemBody({
+			type: 'requirement',
+			title: 'Brake',
+			status: '',
+			description: '<p>Stop</p>',
+			assignees: 'jdoe, asmith ,',
+			attributesJson: '{"dueDate": "2026-12-31"}',
+			relationshipsJson: { categories: { data: [{ type: 'categories', id: 'Drive/ui' }] } },
+		}),
+		{
+			attributes: {
+				type: 'requirement',
+				title: 'Brake',
+				description: { type: 'text/html', value: '<p>Stop</p>' },
+				dueDate: '2026-12-31',
+			},
+			relationships: {
+				assignee: {
+					data: [
+						{ type: 'users', id: 'jdoe' },
+						{ type: 'users', id: 'asmith' },
+					],
+				},
+				categories: { data: [{ type: 'categories', id: 'Drive/ui' }] },
+			},
+		},
+	);
+	assert.deepEqual(
+		workItemBody({ description: 'plain', descriptionFormat: 'text/plain' }).attributes.description,
+		{ type: 'text/plain', value: 'plain' },
+	);
+	// A key in a field and in the JSON is ambiguous
+	assert.throws(() => workItemBody({ title: 'A', attributesJson: '{"title": "B"}' }), /title/);
+	assert.throws(() => workItemBody({ attributesJson: '[1]' }), /JSON object/);
+	assert.throws(() => workItemBody({ attributesJson: '{nope' }));
+});

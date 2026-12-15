@@ -1,0 +1,61 @@
+# Checks every pull request and every push to main.
+# What each step does and why: docs/github-actions.md
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# A new push to the same branch or pull request stops the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The job only reads the repository.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: 'npm ci --ignore-scripts'
+
+      - name: Run lint
+        run: 'npm run lint'
+
+      # n8n verifies only community nodes without runtime dependencies
+      - name: Check for runtime dependencies
+        run: |
+          node -e '
+            const deps = Object.keys(require("./package.json").dependencies ?? {});
+            if (deps.length) { console.error("Runtime dependencies:", deps.join(", ")); process.exit(1); }
+          '
+
+      - name: Run build
+        run: 'npm run build'
+
+      - name: Run tests
+        run: 'npm test'
+
+      # The scan n8n runs on a submitted package, here on the build; provenance is checked only after publishing
+      - name: Scan like n8n
+        env:
+          npm_config_ignore_scripts: 'true'
+        run: 'npx --yes @n8n/scan-community-package@1.6.1 .'

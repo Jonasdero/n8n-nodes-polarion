@@ -1,0 +1,355 @@
+{
+	"info": {
+		"license": {
+			"name": "Apache 2.0",
+			"url": "http://www.apache.org/licenses/LICENSE-2.0.html"
+		},
+		"title": "Polarion REST API",
+		"version": "v1"
+	},
+	"openapi": "3.0.1",
+	"paths": {
+		"/projects": {
+			"get": {
+				"parameters": [
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "query"
+					},
+					{
+						"in": "query",
+						"name": "sort"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}": {
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			},
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/spaces/{spaceId}/documents/{documentName}": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					},
+					{
+						"in": "path",
+						"name": "documentName"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "spaceId"
+					},
+					{
+						"in": "path",
+						"name": "documentName"
+					},
+					{
+						"in": "query",
+						"name": "workflowAction"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/workitems": {
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			},
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "query"
+					},
+					{
+						"in": "query",
+						"name": "sort"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "query",
+						"name": "workflowAction"
+					},
+					{
+						"in": "query",
+						"name": "changeTypeTo"
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/workitems/{workItemId}": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					},
+					{
+						"in": "query",
+						"name": "workflowAction"
+					},
+					{
+						"in": "query",
+						"name": "changeTypeTo"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/workitems/{workItemId}/comments": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/workitems/{workItemId}/linkedworkitems": {
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					}
+				]
+			},
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					}
+				]
+			}
+		}
+	}
+}
