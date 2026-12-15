@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Attachment: list, get, upload, download and delete the attachments of a work item.
+- Test Run: get, list, create (also from a template), update and delete test runs. Import xUnit Results reads a JUnit or xUnit XML file into a test run and waits for the import. Needs Polarion 2310 or later.
+- Test Record: add the result of a test case to a test run, list and update results.
+- Work Item Create and Update: Custom Fields lists the fields of the work item type with their type and choices, and converts the values for Polarion. Needs Polarion 2512 or later; Custom Attributes (JSON) stays for older versions.
+
 ## 0.3.0
 
 - Work items: the editor finds work items by ID or title. Old workflows with a typed work item ID keep working.

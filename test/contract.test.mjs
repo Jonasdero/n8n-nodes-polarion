@@ -31,7 +31,14 @@ function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {
 		getMode: () => mode,
 		getWorkflowStaticData: () => staticData,
 		getCurrentNodeParameter: (name) =>
-			({ project: 'P', space: 'S', documentName: 'D', type: 'task', workItemId: 'WI-1' })[name],
+			({
+				project: 'P',
+				space: 'S',
+				documentName: 'D',
+				type: 'task',
+				workItemId: 'WI-1',
+				operation: 'create',
+			})[name],
 		helpers: {
 			httpRequestWithAuthentication: async (_name, options) => {
 				requests.push(options);
@@ -40,7 +47,23 @@ function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {
 					id: 'P/WI-1',
 					attributes: { updated: new Date().toISOString() },
 				};
-				if (/\/actions\/importWordDocument$/.test(options.url)) {
+				if (/\/content$/.test(options.url)) {
+					const headers = { 'content-type': 'text/plain', 'content-disposition': 'filename=a.txt' };
+					return { statusCode: 200, body: new ArrayBuffer(2), headers };
+				}
+				if (/\/actions\/getFieldsMetadata$/.test(options.url)) {
+					const attributes = {
+						dueDate: { label: 'Due Date', type: { kind: 'date' } },
+						resolution: { label: 'Resolution', type: { kind: 'enumeration' } },
+						title: { label: 'Title', type: { kind: 'string' } },
+					};
+					return { statusCode: 200, body: { data: { attributes } } };
+				}
+				if (options.method === 'POST' && /\/testrecords$/.test(options.url)) {
+					const record = { type: 'testrecords', id: 'P/R1/P/WI-1/0' };
+					return { statusCode: 201, body: { data: [record] } };
+				}
+				if (/\/actions\/(importWordDocument|importXUnitTestResults)$/.test(options.url)) {
 					return { statusCode: 202, body: JSON.stringify({ data: { type: 'jobs', id: 'J1' } }) };
 				}
 				if (/\/jobs\/J1$/.test(options.url)) {
@@ -50,7 +73,7 @@ function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {
 				const list =
 					(options.method === 'POST' && !/\/actions\//.test(options.url)) ||
 					(options.method === 'GET' &&
-						/\/(projects|workitems|documents|spaces|parts|comments|linkedworkitems|backlinkedworkitems|users|getWorkflowActions)$/.test(
+						/\/(projects|workitems|documents|spaces|parts|comments|linkedworkitems|backlinkedworkitems|users|getWorkflowActions|attachments|testruns|testrecords|getAvailableOptions)$/.test(
 							options.url,
 						));
 				return { statusCode: 200, body: { data: list ? [item] : item } };
@@ -58,6 +81,11 @@ function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {
 			returnJsonArray: (items) => items.map((json) => ({ json })),
 			assertBinaryData: () => ({ fileName: 'spec.docx', mimeType: 'application/octet-stream' }),
 			getBinaryDataBuffer: async () => Buffer.from('PK'),
+			prepareBinaryData: async (data, fileName, mimeType) => ({
+				data: data.toString('base64'),
+				fileName,
+				mimeType,
+			}),
 		},
 	};
 }
@@ -239,6 +267,77 @@ const runs = [
 		workItemId: 'WI-1',
 		position: 'end',
 	},
+	{ resource: 'attachment', operation: 'getAll', workItemId: 'WI-1', returnAll: true },
+	{ resource: 'attachment', operation: 'get', workItemId: 'WI-1', attachmentId: '1-a.txt' },
+	{
+		resource: 'attachment',
+		operation: 'create',
+		workItemId: 'WI-1',
+		binaryPropertyName: 'data',
+		attachmentOptions: { title: 'T' },
+	},
+	{
+		resource: 'attachment',
+		operation: 'download',
+		workItemId: 'WI-1',
+		attachmentId: 'P/WI-1/1-a.txt',
+		binaryPropertyName: 'data',
+	},
+	{ resource: 'attachment', operation: 'delete', workItemId: 'WI-1', attachmentId: '1-a.txt' },
+	{
+		resource: 'testRun',
+		operation: 'getAll',
+		returnAll: false,
+		limit: 5,
+		testRunQuery: 'status:failed',
+	},
+	{ resource: 'testRun', operation: 'get', testRunId: { __rl: true, mode: 'id', value: 'R 1' } },
+	{
+		resource: 'testRun',
+		operation: 'create',
+		newTestRunId: 'R1',
+		template: 'Empty',
+		testRunFields: { title: 'T', status: 'open' },
+	},
+	{
+		resource: 'testRun',
+		operation: 'update',
+		testRunId: 'P/R1',
+		testRunUpdateFields: { title: 'T' },
+	},
+	{ resource: 'testRun', operation: 'delete', testRunId: 'R1' },
+	{ resource: 'testRun', operation: 'importXUnit', testRunId: 'R1', binaryPropertyName: 'data' },
+	{ resource: 'testRecord', operation: 'getAll', testRunId: 'R1', returnAll: true },
+	{
+		resource: 'testRecord',
+		operation: 'create',
+		testRunId: 'R1',
+		testCaseId: 'WI-1',
+		testResult: 'passed',
+		testRecordFields: { comment: 'ok', duration: 1.5 },
+	},
+	{
+		resource: 'testRecord',
+		operation: 'update',
+		testRunId: 'R1',
+		testCaseId: 'Library/TC-1',
+		testResult: 'failed',
+		iteration: 0,
+	},
+	{
+		resource: 'workItem',
+		operation: 'create',
+		type: 'task',
+		title: 'T',
+		customFields: { mappingMode: 'defineBelow', value: { dueDate: '2026-12-31T00:00:00' } },
+	},
+	{
+		resource: 'workItem',
+		operation: 'update',
+		workItemId: 'WI-1',
+		updateFields: {},
+		customFields: { mappingMode: 'defineBelow', value: { resolution: 'done' } },
+	},
 ];
 
 test('every request of the nodes is in the Polarion REST API description', async () => {
@@ -251,8 +350,12 @@ test('every request of the nodes is in the Polarion REST API description', async
 	const staticData = { checkpoint: new Date(Date.now() - 60_000).toISOString(), seen: [] };
 	await trigger.poll.call(context(parameters, requests, { staticData }));
 	await trigger.poll.call(context(parameters, requests, { mode: 'manual' }));
-	const { listSearch, loadOptions } = new Polarion().methods;
-	for (const method of [...Object.values(listSearch), ...Object.values(loadOptions)]) {
+	const { listSearch, loadOptions, resourceMapping } = new Polarion().methods;
+	for (const method of [
+		...Object.values(listSearch),
+		...Object.values(loadOptions),
+		...Object.values(resourceMapping),
+	]) {
 		await method.call(context({}, requests));
 	}
 
@@ -268,5 +371,55 @@ test('every request of the nodes is in the Polarion REST API description', async
 				`${method} ${url}: query parameter ${key}`,
 			);
 		}
+	}
+});
+
+test('inputs of another parent or a stale field stop before any change in Polarion', async () => {
+	const cases = [
+		[{ resource: 'testRun', operation: 'delete', testRunId: 'Q/R1' }, /not in project P/],
+		[
+			{ resource: 'testRun', operation: 'create', template: 'Q/xUnit' },
+			/template "Q\/xUnit" is not in project P/,
+		],
+		[
+			{
+				resource: 'testRun',
+				operation: 'create',
+				newTestRunId: 'R1',
+				testRunFields: { attributesJson: '{"id":"R2"}' },
+			},
+			/set twice/,
+		],
+		[
+			{
+				resource: 'attachment',
+				operation: 'delete',
+				workItemId: 'WI-1',
+				attachmentId: 'P/WI-2/1-a.txt',
+			},
+			/not an attachment of work item P\/WI-1/,
+		],
+		[
+			{
+				resource: 'workItem',
+				operation: 'create',
+				type: 'task',
+				title: 'T',
+				customFields: { mappingMode: 'defineBelow', value: { gone: 'x' } },
+			},
+			/Custom field gone is not a field of work item type task/,
+		],
+	];
+	for (const [parameters, message] of cases) {
+		const requests = [];
+		await assert.rejects(
+			new Polarion().execute.call(context({ project, ...parameters }, requests)),
+			message,
+			JSON.stringify(parameters),
+		);
+		assert.deepEqual(
+			requests.filter((r) => r.method !== 'GET').map((r) => `${r.method} ${r.url}`),
+			[],
+		);
 	}
 });

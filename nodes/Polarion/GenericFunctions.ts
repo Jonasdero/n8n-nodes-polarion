@@ -281,7 +281,10 @@ export async function polarionRequest(
 	options: {
 		qs?: IDataObject;
 		body?: IDataObject;
-		multipart?: { body: Buffer; contentType: string };
+		/** A body that is not JSON, such as multipart/form-data or a file */
+		raw?: { body: Buffer; contentType: string };
+		/** Read the response as file: the result is `{ content, contentType, fileName }` */
+		binary?: boolean;
 		/** First Polarion version with this endpoint, named in the message when Polarion does not know the address */
 		since?: string;
 		/** False for a request that must not run twice, such as a PATCH with a workflow action */
@@ -289,16 +292,17 @@ export async function polarionRequest(
 	} = {},
 ): Promise<IDataObject> {
 	const credentials = await this.getCredentials('polarionApi');
-	const { multipart } = options;
+	const { raw, binary } = options;
 	const request: IHttpRequestOptions = {
 		method,
 		url: `${restBaseUrl(credentials.url)}${path}`,
 		qs: options.qs,
-		body: multipart ? multipart.body : options.body,
-		headers: multipart
-			? { Accept: 'application/json', 'Content-Type': multipart.contentType }
-			: { Accept: 'application/json' },
-		json: !multipart,
+		body: raw ? raw.body : options.body,
+		headers: raw
+			? { Accept: 'application/json', 'Content-Type': raw.contentType }
+			: { Accept: binary ? '*/*' : 'application/json' },
+		json: !raw && !binary,
+		...(binary ? { encoding: 'arraybuffer' as const } : {}),
 		returnFullResponse: true,
 		ignoreHttpStatusErrors: true,
 		skipSslCertificateValidation: credentials.ignoreSslIssues === true,
@@ -306,7 +310,7 @@ export async function polarionRequest(
 	const retries =
 		options.retry !== false && (method === 'GET' || method === 'PATCH') ? RETRY_DELAYS_MS : [];
 	for (let attempt = 0; ; attempt++) {
-		let response: { statusCode: number; body: unknown };
+		let response: { statusCode: number; body: unknown; headers?: IDataObject };
 		try {
 			response = await this.helpers.httpRequestWithAuthentication.call(
 				this,
@@ -325,7 +329,15 @@ export async function polarionRequest(
 		}
 		const { statusCode } = response;
 		// Without `json`, the response comes as text
-		const body = multipart ? parseJson(response.body) : response.body;
+		if (binary && statusCode >= 200 && statusCode < 300) {
+			const headers = response.headers ?? {};
+			return {
+				content: Buffer.from(response.body as ArrayBuffer),
+				contentType: String(headers['content-type'] ?? 'application/octet-stream'),
+				fileName: fileNameOf(String(headers['content-disposition'] ?? '')),
+			};
+		}
+		const body = raw || binary ? parseJson(response.body) : response.body;
 		if (RETRY_STATUS.includes(statusCode) && attempt < retries.length) {
 			await sleep(retries[attempt]);
 			continue;
@@ -361,12 +373,28 @@ function isUnknownAddress(statusCode: number, body: JsonObject): boolean {
 	return !(body.errors[0] as JsonObject | undefined)?.detail;
 }
 
+/** The file name of a Content-Disposition header: `filename*` (RFC 5987) first, then `filename` */
+export function fileNameOf(disposition: string): string {
+	const encoded = /(?:^|;)\s*filename\*\s*=\s*(?:[\w-]+'[^']*')?([^;]+)/i.exec(disposition);
+	if (encoded) {
+		try {
+			return decodeURIComponent(encoded[1].trim().replace(/^"|"$/g, ''));
+		} catch {
+			// A malformed escape such as a bare %: fall back to the plain name
+		}
+	}
+	const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]+))/i.exec(disposition);
+	if (!plain) return '';
+	return plain[1] !== undefined ? plain[1].replace(/\\(.)/g, '$1') : plain[2].trim();
+}
+
 /** {@link isUnknownAddress} for a request that failed */
 export const unknownAddress = (error: unknown) =>
 	error instanceof NodeApiError &&
 	isUnknownAddress(Number(error.httpCode), (error.errorResponse ?? {}) as JsonObject);
 
 function parseJson(body: unknown): unknown {
+	if (body instanceof ArrayBuffer) body = Buffer.from(body);
 	if (typeof body !== 'string' && !Buffer.isBuffer(body)) return body;
 	const text = body.toString();
 	try {
@@ -422,12 +450,12 @@ export async function waitForJob(
 		) {
 			if (status.type === 'OK') return job;
 			throw new Error(
-				`The Polarion job "${String(attributes.name ?? jobId)}" ended with ${String(status.type ?? attributes.state)}${status.message ? `: ${String(status.message)}` : ''}`,
+				`The Polarion job "${String(attributes.name ?? jobId)}" ended with ${String(status.type ?? attributes.state)}${status.message ? `: ${String(status.message)}` : ''}. Check the result in Polarion before you run the node again.`,
 			);
 		}
 		if (Date.now() >= end) {
 			throw new Error(
-				`The Polarion job ${jobId} still runs after ${Math.round(timeoutMs / 60_000)} minutes. Polarion can still finish it: check the job and the document in Polarion before you run the node again.`,
+				`The Polarion job ${jobId} still runs after ${Math.round(timeoutMs / 60_000)} minutes. Polarion can still finish it: check the job and its result in Polarion before you run the node again.`,
 			);
 		}
 		await sleep(intervalMs);

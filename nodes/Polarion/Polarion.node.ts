@@ -35,7 +35,15 @@ import {
 	workItemIdQuery,
 	workItemSearchQuery,
 } from './GenericFunctions';
-import { commentOperation, linkOperation, userOperation } from './related';
+import { customAttributes, getCustomFields, typeOfWorkItem } from './customFields';
+import {
+	attachmentOperation,
+	commentOperation,
+	downloadAttachment,
+	linkOperation,
+	userOperation,
+} from './related';
+import { testRecordOperation, testRunOperation } from './testing';
 
 /** JSON:API type of the resources each Get reads, for the `fields[...]` parameter */
 const FIELDS_TYPE: Record<string, string> = {
@@ -46,10 +54,13 @@ const FIELDS_TYPE: Record<string, string> = {
 	comment: 'workitem_comments',
 	linkedWorkItem: 'linkedworkitems',
 	user: 'users',
+	attachment: 'workitem_attachments',
+	testRun: 'testruns',
+	testRecord: 'testrecords',
 };
 
 /** Resources whose basic fields lack what people need, such as the text of a part or comment */
-const ALL_FIELDS = ['documentPart', 'comment', 'linkedWorkItem'];
+const ALL_FIELDS = ['documentPart', 'comment', 'linkedWorkItem', 'attachment', 'testRecord'];
 
 /** Entries of a search list whose name or value contains the filter */
 const matching = (entries: INodeListSearchItems[], filter?: string): INodeListSearchResult => {
@@ -101,7 +112,7 @@ export class Polarion implements INodeType {
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description:
-			'Read, create, update and delete work items, comments, links, documents and users in Siemens Polarion ALM',
+			'Read, create, update and delete work items, comments, links, attachments, documents, test runs and users in Siemens Polarion ALM',
 		defaults: { name: 'Polarion' },
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
@@ -162,6 +173,30 @@ export class Polarion implements INodeType {
 						const id = lastSegment(w.id);
 						const title = (w.attributes as IDataObject)?.title as string | undefined;
 						return { name: title ? `${id} – ${title}` : id, value: w.id as string };
+					}),
+				};
+			},
+			async searchTestRuns(
+				this: ILoadOptionsFunctions,
+				filter?: string,
+			): Promise<INodeListSearchResult> {
+				const project = current(this, 'project');
+				if (!project) return { results: [] };
+				const query = workItemSearchQuery(filter ?? '');
+				// shortcut: the 50 most recently updated matches only; type more of the ID or title to narrow
+				const runs = await polarionList.call(
+					this,
+					`/projects/${seg(project)}/testruns`,
+					{ ...(query ? { query } : {}), 'fields[testruns]': 'title', sort: '-updated' },
+					50,
+					undefined,
+					'2310',
+				);
+				return {
+					results: runs.map((r) => {
+						const id = lastSegment(r.id);
+						const title = (r.attributes as IDataObject)?.title as string | undefined;
+						return { name: title && title !== id ? `${id} – ${title}` : id, value: r.id as string };
 					}),
 				};
 			},
@@ -364,6 +399,57 @@ export class Polarion implements INodeType {
 					'documents/document-type/~',
 				);
 			},
+			async getAttachments(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				const project = current(this, 'project');
+				const workItem = current(this, 'workItemId');
+				if (!project || !workItem) return [];
+				const attachments = await polarionList.call(
+					this,
+					`/projects/${seg(project)}/workitems/${seg(workItemIdIn(project, workItem))}/attachments`,
+					{ 'fields[workitem_attachments]': 'fileName,title' },
+					1000,
+				);
+				return attachments.map((a) => {
+					const attributes = (a.attributes ?? {}) as IDataObject;
+					const fileName = (attributes.fileName as string) || lastSegment(a.id);
+					return {
+						name: attributes.title ? `${attributes.title as string} (${fileName})` : fileName,
+						value: a.id as string,
+					};
+				});
+			},
+			async getTestRunTemplates(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				const project = current(this, 'project');
+				if (!project) return [];
+				const templates = await polarionList.call(
+					this,
+					`/projects/${seg(project)}/testruns`,
+					{ templates: true, 'fields[testruns]': 'title' },
+					1000,
+					undefined,
+					'2310',
+				);
+				return templates
+					.map((t) => ({
+						name: ((t.attributes as IDataObject)?.title as string) || lastSegment(t.id),
+						value: t.id as string,
+					}))
+					.sort((a, b) => a.name.localeCompare(b.name));
+			},
+			async getTestRunStatuses(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				return await enumerationOptions.call(
+					this,
+					current(this, 'project'),
+					'testing/testrun-status/~',
+				);
+			},
+			async getTestResults(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				return await enumerationOptions.call(
+					this,
+					current(this, 'project'),
+					'testing/test-result/~',
+				);
+			},
 			async getDocumentStatuses(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				return await enumerationOptions.call(
 					this,
@@ -372,6 +458,7 @@ export class Polarion implements INodeType {
 				);
 			},
 		},
+		resourceMapping: { getCustomFields },
 	};
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
@@ -380,6 +467,25 @@ export class Polarion implements INodeType {
 
 		for (let i = 0; i < items.length; i++) {
 			try {
+				if (
+					this.getNodeParameter('resource', i) === 'attachment' &&
+					this.getNodeParameter('operation', i) === 'download'
+				) {
+					// A file instead of JSON: the output fields do not apply
+					const project = String(
+						this.getNodeParameter('project', i, '', { extractValue: true }),
+					).trim();
+					const file = await downloadAttachment({
+						context: this,
+						i,
+						project,
+						fieldsQs: () => ({}),
+						shape: (resources) => resources,
+						limit: () => 1,
+					});
+					returnData.push({ ...file, pairedItem: { item: i } });
+					continue;
+				}
 				const results = await run.call(this, i);
 				returnData.push(...results.map((json) => ({ json, pairedItem: { item: i } })));
 			} catch (error) {
@@ -458,6 +564,17 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 				) as IDataObject;
 				const action = String(workflowAction ?? '').trim();
 				const { attributes, relationships } = workItemBody(fields);
+				mergeCustom(
+					this,
+					i,
+					attributes,
+					await customAttributes.call(
+						this,
+						i,
+						project,
+						typeOfWorkItem(this, project, workItemInput()),
+					),
+				);
 				if (!action && !Object.keys(attributes).length && !Object.keys(relationships).length) {
 					throw new NodeOperationError(this.getNode(), 'Add at least one field to update', {
 						itemIndex: i,
@@ -505,6 +622,12 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 				type: this.getNodeParameter('type', i),
 				title: this.getNodeParameter('title', i),
 			});
+			mergeCustom(
+				this,
+				i,
+				attributes,
+				await customAttributes.call(this, i, project, attributes.type as string),
+			);
 			const document = documentOption(documentField);
 			if (document) {
 				if (relationships.module) {
@@ -568,6 +691,9 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 	}
 
 	const item = { context: this, i, project, fieldsQs, shape, limit };
+	if (resource === 'attachment') return await attachmentOperation(item, operation);
+	if (resource === 'testRun') return await testRunOperation(item, operation);
+	if (resource === 'testRecord') return await testRecordOperation(item, operation);
 	if (resource === 'document') return await documentOperation(item, operation);
 	if (resource === 'documentPart') return await documentPartOperation(item, operation);
 	if (resource === 'comment') return await commentOperation(item, operation);
@@ -579,4 +705,22 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 		`The operation "${operation}" of "${resource}" is not supported`,
 		{ itemIndex: i },
 	);
+}
+
+/** Adds the values of the Custom Fields mapper; a field that is also set elsewhere fails */
+function mergeCustom(
+	context: IExecuteFunctions,
+	i: number,
+	attributes: IDataObject,
+	custom: IDataObject,
+): void {
+	const twice = Object.keys(custom).filter((key) => key in attributes);
+	if (twice.length) {
+		throw new NodeOperationError(
+			context.getNode(),
+			`Set ${twice.join(', ')} either in Custom Fields or in another field, not in both`,
+			{ itemIndex: i },
+		);
+	}
+	Object.assign(attributes, custom);
 }

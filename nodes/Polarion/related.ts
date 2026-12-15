@@ -1,9 +1,10 @@
-import type { IDataObject } from 'n8n-workflow';
+import type { IDataObject, INodeExecutionData } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import type { Item } from './documents';
 import {
 	fullWorkItemId,
 	lastSegment,
+	multipartBody,
 	polarionList,
 	polarionRequest,
 	seg,
@@ -22,24 +23,25 @@ function workItem(item: Item) {
 	};
 }
 
-/** Short comment ID such as `3` from `3` or `MyProject/WI-1/3`; a full ID of another work item fails */
-function commentId(item: Item, name: string): string {
+/** Short ID such as `3` from `3` or `MyProject/WI-1/3` of a comment or attachment; a full ID of another work item fails */
+function childId(item: Item, name: string, kind = 'comment'): string {
 	const input = value(item, name);
 	const id = lastSegment(input);
 	if (input.includes('/') && input !== `${workItem(item).id}/${id}`) {
 		throw new NodeOperationError(
 			item.context.getNode(),
-			`Comment "${input}" is not a comment of work item ${workItem(item).id}`,
+			`The ${kind} "${input}" is not ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} of work item ${workItem(item).id}`,
 			{ itemIndex: item.i },
 		);
 	}
 	if (!id) {
-		throw new NodeOperationError(item.context.getNode(), 'The comment is empty', {
+		throw new NodeOperationError(item.context.getNode(), `The ${kind} is empty`, {
 			itemIndex: item.i,
 		});
 	}
 	return id;
 }
+const commentId = (item: Item, name: string) => childId(item, name);
 
 export async function commentOperation(item: Item, operation: string): Promise<IDataObject[]> {
 	const { context, i } = item;
@@ -181,4 +183,91 @@ export async function userOperation(item: Item, operation: string): Promise<IDat
 		qs: item.fieldsQs(),
 	});
 	return item.shape([body.data as IDataObject]);
+}
+
+export async function attachmentOperation(item: Item, operation: string): Promise<IDataObject[]> {
+	const { context, i } = item;
+	const { path, id } = workItem(item);
+	const attachments = `${path}/attachments`;
+	const read = async (attachment: string) => {
+		const body = await polarionRequest.call(context, 'GET', `${attachments}/${seg(attachment)}`, {
+			qs: item.fieldsQs(),
+		});
+		return item.shape([body.data as IDataObject]);
+	};
+	if (operation === 'getAll') {
+		return item.shape(await polarionList.call(context, attachments, item.fieldsQs(), item.limit()));
+	}
+	if (operation === 'create') {
+		const field = value(item, 'binaryPropertyName');
+		const binary = context.helpers.assertBinaryData(i, field);
+		const options = context.getNodeParameter('attachmentOptions', i, {}) as IDataObject;
+		const fileName = String(options.fileName ?? '').trim() || binary.fileName || 'file';
+		const title = String(options.title ?? '').trim();
+		const body = await polarionRequest.call(context, 'POST', attachments, {
+			raw: multipartBody(
+				{
+					// Polarion reads this field as text, not as a JSON part
+					resource: JSON.stringify({
+						data: [
+							{
+								type: 'workitem_attachments',
+								attributes: { fileName, ...(title ? { title } : {}) },
+							},
+						],
+					}),
+				},
+				{
+					field: 'files',
+					// Polarion stores the upload in a temporary file under this name, which fails for non-ASCII characters
+					// on servers without a UTF-8 file system encoding; the name of the attachment comes from `fileName` above
+					name: fileName.replace(/[^\x20-\x7e]/g, '_'),
+					type: binary.mimeType || 'application/octet-stream',
+					data: await context.helpers.getBinaryDataBuffer(i, field),
+				},
+			),
+		});
+		const created = ((body.data as IDataObject[]) ?? [])[0];
+		// A failed read must not fail the item: a retry would upload the file twice
+		try {
+			return await read(lastSegment(created?.id));
+		} catch {
+			return item.shape([created]);
+		}
+	}
+	const attachment = childId(item, 'attachmentId', 'attachment');
+	if (operation === 'get') return await read(attachment);
+	if (operation === 'delete') {
+		await polarionRequest.call(context, 'DELETE', `${attachments}/${seg(attachment)}`);
+		return [{ deleted: true, id: `${id}/${attachment}` }];
+	}
+	throw new NodeOperationError(context.getNode(), `The operation "${operation}" is not supported`, {
+		itemIndex: i,
+	});
+}
+
+/** The file of an attachment as binary data of the output item */
+export async function downloadAttachment(item: Item): Promise<INodeExecutionData> {
+	const { context } = item;
+	const { path, id } = workItem(item);
+	const attachment = childId(item, 'attachmentId', 'attachment');
+	const file = await polarionRequest.call(
+		context,
+		'GET',
+		`${path}/attachments/${seg(attachment)}/content`,
+		{ binary: true },
+	);
+	const fileName = (file.fileName as string) || attachment.replace(/^\d+-/, '');
+	// Polarion sends every file as octet-stream: then n8n takes the type from the file name
+	const contentType =
+		file.contentType === 'application/octet-stream' ? undefined : (file.contentType as string);
+	const binary = await context.helpers.prepareBinaryData(
+		file.content as Buffer,
+		fileName,
+		contentType,
+	);
+	return {
+		json: { id: `${id}/${attachment}`, fileName, contentType: binary.mimeType },
+		binary: { [value(item, 'binaryPropertyName')]: binary },
+	};
 }

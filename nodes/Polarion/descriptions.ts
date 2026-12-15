@@ -1,5 +1,6 @@
 import type { INodeProperties } from 'n8n-workflow';
 import { documentProperties, workItemField } from './documentDescriptions';
+import { testOperations, testProperties } from './testDescriptions';
 
 /** Project picker for every operation that works inside one project */
 export const projectField: INodeProperties = {
@@ -176,11 +177,14 @@ export const properties: INodeProperties[] = [
 		type: 'options',
 		noDataExpression: true,
 		options: [
+			{ name: 'Attachment', value: 'attachment' },
 			{ name: 'Comment', value: 'comment' },
 			{ name: 'Document', value: 'document' },
 			{ name: 'Document Part', value: 'documentPart' },
 			{ name: 'Linked Work Item', value: 'linkedWorkItem' },
 			{ name: 'Project', value: 'project' },
+			{ name: 'Test Record', value: 'testRecord' },
+			{ name: 'Test Run', value: 'testRun' },
 			{ name: 'User', value: 'user' },
 			{ name: 'Work Item', value: 'workItem' },
 		],
@@ -317,12 +321,24 @@ export const properties: INodeProperties[] = [
 		default: 'create',
 	},
 	...documentProperties.slice(0, 2),
+	...testOperations,
 
 	// Two definitions: n8n shows a parameter when all keys of `show` match, so one cannot express "not Project Get Many"
 	{
 		...projectField,
 		displayOptions: {
-			show: { resource: ['comment', 'document', 'documentPart', 'linkedWorkItem', 'workItem'] },
+			show: {
+				resource: [
+					'attachment',
+					'comment',
+					'document',
+					'documentPart',
+					'linkedWorkItem',
+					'testRecord',
+					'testRun',
+					'workItem',
+				],
+			},
 		},
 	},
 	{ ...projectField, displayOptions: { show: { resource: ['project'], operation: ['get'] } } },
@@ -332,7 +348,7 @@ export const properties: INodeProperties[] = [
 		show: { resource: ['workItem'], operation: ['delete', 'get', 'update'] },
 	}),
 	workItemField('workItemId', 'Work Item', 'The work item', {
-		show: { resource: ['comment', 'linkedWorkItem'] },
+		show: { resource: ['attachment', 'comment', 'linkedWorkItem'] },
 	}),
 	{
 		displayName: 'Type Name or ID',
@@ -410,6 +426,27 @@ export const properties: INodeProperties[] = [
 					'Run this action of the workflow, for example Approve. The list needs Polarion 2310 or later. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 			},
 		],
+	},
+	{
+		displayName: 'Custom Fields',
+		name: 'customFields',
+		type: 'resourceMapper',
+		noDataExpression: true,
+		default: { mappingMode: 'defineBelow', value: null },
+		description: 'Custom fields of the work item type. The list needs Polarion 2512 or later.',
+		typeOptions: {
+			loadOptionsDependsOn: ['project.value', 'type', 'workItemId.value'],
+			resourceMapper: {
+				resourceMapperMethod: 'getCustomFields',
+				valuesLabel: 'Custom Fields',
+				mode: 'add',
+				fieldWords: { singular: 'custom field', plural: 'custom fields' },
+				addAllFields: false,
+				supportAutoMap: false,
+				noFieldsError: 'The work item type has no custom fields that this list can set',
+			},
+		},
+		displayOptions: { show: { resource: ['workItem'], operation: ['create', 'update'] } },
 	},
 	{
 		displayName: 'Options',
@@ -592,4 +629,16 @@ export const properties: INodeProperties[] = [
 	...getManyFields('documentPart'),
 	...outputField({ resource: ['document'] }),
 	...outputField({ resource: ['documentPart'], operation: ['get', 'getAll'] }),
+
+	// Attachment, test run and test record
+	...testProperties,
+	...getManyFields('attachment'),
+	...getManyFields('testRun'),
+	...getManyFields('testRecord'),
+	...outputField({ resource: ['attachment'], operation: ['create', 'get', 'getAll'] }),
+	...outputField({
+		resource: ['testRun'],
+		operation: ['create', 'get', 'getAll', 'importXUnit', 'update'],
+	}),
+	...outputField({ resource: ['testRecord'] }),
 ];

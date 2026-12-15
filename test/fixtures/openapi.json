@@ -99,6 +99,24 @@
 				]
 			}
 		},
+		"/projects/{projectId}/actions/getFieldsMetadata": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "query",
+						"name": "resourceType"
+					},
+					{
+						"in": "query",
+						"name": "targetType"
+					}
+				]
+			}
+		},
 		"/projects/{projectId}/documents": {
 			"get": {
 				"parameters": [
@@ -505,6 +523,292 @@
 				]
 			}
 		},
+		"/projects/{projectId}/testruns": {
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			},
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "query"
+					},
+					{
+						"in": "query",
+						"name": "sort"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					},
+					{
+						"in": "query",
+						"name": "templates"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/testruns/{testRunId}": {
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					}
+				]
+			},
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/testruns/{testRunId}/actions/importXUnitTestResults": {
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/testruns/{testRunId}/testrecords": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					},
+					{
+						"in": "query",
+						"name": "testCaseProjectId"
+					},
+					{
+						"in": "query",
+						"name": "testCaseId"
+					},
+					{
+						"in": "query",
+						"name": "testResultId"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/testruns/{testRunId}/testrecords/{testCaseProjectId}/{testCaseId}/{iteration}": {
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					},
+					{
+						"in": "path",
+						"name": "testCaseProjectId"
+					},
+					{
+						"in": "path",
+						"name": "testCaseId"
+					},
+					{
+						"in": "path",
+						"name": "iteration"
+					}
+				]
+			},
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					},
+					{
+						"in": "path",
+						"name": "testCaseProjectId"
+					},
+					{
+						"in": "path",
+						"name": "testCaseId"
+					},
+					{
+						"in": "path",
+						"name": "iteration"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "testRunId"
+					},
+					{
+						"in": "path",
+						"name": "testCaseProjectId"
+					},
+					{
+						"in": "path",
+						"name": "testCaseId"
+					},
+					{
+						"in": "path",
+						"name": "iteration"
+					}
+				]
+			}
+		},
 		"/projects/{projectId}/workitems": {
 			"delete": {
 				"parameters": [
@@ -575,6 +879,32 @@
 				]
 			}
 		},
+		"/projects/{projectId}/workitems/fields/{fieldId}/actions/getAvailableOptions": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "fieldId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "type"
+					}
+				]
+			}
+		},
 		"/projects/{projectId}/workitems/{workItemId}": {
 			"get": {
 				"parameters": [
@@ -639,6 +969,136 @@
 					{
 						"in": "query",
 						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/workitems/{workItemId}/attachments": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					},
+					{
+						"in": "query",
+						"name": "page[size]"
+					},
+					{
+						"in": "query",
+						"name": "page[number]"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"post": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/workitems/{workItemId}/attachments/{attachmentId}": {
+			"delete": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					},
+					{
+						"in": "path",
+						"name": "attachmentId"
+					}
+				]
+			},
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					},
+					{
+						"in": "path",
+						"name": "attachmentId"
+					},
+					{
+						"in": "query",
+						"name": "fields"
+					},
+					{
+						"in": "query",
+						"name": "include"
+					},
+					{
+						"in": "query",
+						"name": "revision"
+					}
+				]
+			},
+			"patch": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					},
+					{
+						"in": "path",
+						"name": "attachmentId"
+					}
+				]
+			}
+		},
+		"/projects/{projectId}/workitems/{workItemId}/attachments/{attachmentId}/content": {
+			"get": {
+				"parameters": [
+					{
+						"in": "path",
+						"name": "projectId"
+					},
+					{
+						"in": "path",
+						"name": "workItemId"
+					},
+					{
+						"in": "path",
+						"name": "attachmentId"
 					},
 					{
 						"in": "query",
