@@ -58,16 +58,12 @@ Polarion in a company network often has a certificate of an internal certificate
 
 ## Compatibility
 
-Tested with n8n 2.50.
+Tested with n8n 2.50. The tests used the first version of each Polarion release. Updates of a release, such as 2512.2610, were not tested separately.
 
-| Polarion          | Status                                                                           |
-| ----------------- | -------------------------------------------------------------------------------- |
-| 2304              | Tested                                                                           |
-| 2310 to 2504      | Not tested. Probably compatible: between tested releases.                        |
-| 2506              | Tested                                                                           |
-| 2510 to 2606      | Not tested. Probably compatible: between tested releases.                        |
-| 2612              | Tested                                                                           |
-| 22 R2 and earlier | Not supported. The REST API of 22 R2 has no paging and cannot delete work items. |
+| Polarion                                       | Status                                                                           |
+| ---------------------------------------------- | -------------------------------------------------------------------------------- |
+| 2304, 2310, 2404, 2410, 2506, 2512, 2606, 2612 | Tested                                                                           |
+| 22 R2 and earlier                              | Not supported. The REST API of 22 R2 has no paging and cannot delete work items. |
 
 ## Usage
 
