@@ -1,5 +1,5 @@
 import type { INodeProperties } from 'n8n-workflow';
-import { documentProperties } from './documentDescriptions';
+import { documentProperties, workItemField } from './documentDescriptions';
 
 /** Project picker for every operation that works inside one project */
 export const projectField: INodeProperties = {
@@ -25,17 +25,6 @@ export const projectField: INodeProperties = {
 	],
 };
 
-const workItemId = (operations: Record<string, string[]>): INodeProperties => ({
-	displayName: 'Work Item ID',
-	name: 'workItemId',
-	type: 'string',
-	required: true,
-	default: '',
-	placeholder: 'WI-123',
-	description: 'ID of the work item, for example WI-123 or MyProject/WI-123',
-	displayOptions: { show: operations },
-});
-
 const html = (displayName: string, name: string, description: string): INodeProperties => ({
 	displayName,
 	name,
@@ -48,12 +37,13 @@ const html = (displayName: string, name: string, description: string): INodeProp
 /** Fields of a work item that create and update share */
 const workItemFields: INodeProperties[] = [
 	{
-		displayName: 'Assignee IDs',
+		displayName: 'Assignee Names or IDs',
 		name: 'assignees',
-		type: 'string',
-		default: '',
-		placeholder: 'jdoe, asmith',
-		description: 'Comma-separated user IDs. Replaces the current assignees.',
+		type: 'multiOptions',
+		typeOptions: { loadOptionsMethod: 'getUsers' },
+		default: [],
+		description:
+			'Replaces the current assignees. The list shows the first 1000 users. Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 	},
 	html('Description', 'description', 'Text of the work item. HTML is allowed.'),
 	{
@@ -129,6 +119,12 @@ const outputField = (show: Record<string, string[]>): INodeProperties[] => [
 					'The basic fields of Polarion as flat object: ID, attributes and IDs of related items',
 			},
 			{
+				name: 'Simplified (Plain Text)',
+				value: 'text',
+				description:
+					'All fields as flat object; each text such as the description is a plain string without HTML. Good for AI agents.',
+			},
+			{
 				name: 'Raw',
 				value: 'raw',
 				description: 'All fields as JSON:API resource, as Polarion sends them',
@@ -185,6 +181,7 @@ export const properties: INodeProperties[] = [
 			{ name: 'Document Part', value: 'documentPart' },
 			{ name: 'Linked Work Item', value: 'linkedWorkItem' },
 			{ name: 'Project', value: 'project' },
+			{ name: 'User', value: 'user' },
 			{ name: 'Work Item', value: 'workItem' },
 		],
 		default: 'workItem',
@@ -196,21 +193,36 @@ export const properties: INodeProperties[] = [
 		noDataExpression: true,
 		displayOptions: { show: { resource: ['workItem'] } },
 		options: [
-			{ name: 'Create', value: 'create', action: 'Create a work item' },
+			{
+				name: 'Create',
+				value: 'create',
+				action: 'Create a work item',
+				description: 'Create a work item, optionally at the end of a document',
+			},
 			{
 				name: 'Delete',
 				value: 'delete',
 				action: 'Delete a work item',
 				description: 'Delete a work item for good. Polarion keeps it only in the history.',
 			},
-			{ name: 'Get', value: 'get', action: 'Get a work item' },
+			{
+				name: 'Get',
+				value: 'get',
+				action: 'Get a work item',
+				description: 'Read one work item by its ID',
+			},
 			{
 				name: 'Get Many',
 				value: 'getAll',
 				action: 'Get many work items',
 				description: 'Search work items of a project with a Polarion query',
 			},
-			{ name: 'Update', value: 'update', action: 'Update a work item' },
+			{
+				name: 'Update',
+				value: 'update',
+				action: 'Update a work item',
+				description: 'Change fields of a work item or run a workflow action such as Approve',
+			},
 		],
 		default: 'get',
 	},
@@ -222,7 +234,29 @@ export const properties: INodeProperties[] = [
 		displayOptions: { show: { resource: ['project'] } },
 		options: [
 			{ name: 'Get', value: 'get', action: 'Get a project' },
-			{ name: 'Get Many', value: 'getAll', action: 'Get many projects' },
+			{
+				name: 'Get Many',
+				value: 'getAll',
+				action: 'Get many projects',
+				description: 'List the projects the user can read',
+			},
+		],
+		default: 'getAll',
+	},
+	{
+		displayName: 'Operation',
+		name: 'operation',
+		type: 'options',
+		noDataExpression: true,
+		displayOptions: { show: { resource: ['user'] } },
+		options: [
+			{ name: 'Get', value: 'get', action: 'Get a user' },
+			{
+				name: 'Get Many',
+				value: 'getAll',
+				action: 'Get many users',
+				description: 'List or search the users of Polarion',
+			},
 		],
 		default: 'getAll',
 	},
@@ -232,7 +266,26 @@ export const properties: INodeProperties[] = [
 		type: 'options',
 		noDataExpression: true,
 		displayOptions: { show: { resource: ['comment'] } },
-		options: [{ name: 'Create', value: 'create', action: 'Add a comment to a work item' }],
+		options: [
+			{
+				name: 'Create',
+				value: 'create',
+				action: 'Add a comment to a work item',
+				description: 'Add a comment, or a reply to a comment',
+			},
+			{
+				name: 'Get Many',
+				value: 'getAll',
+				action: 'Get many comments of a work item',
+				description: 'Read the comments of a work item, with replies and resolved state',
+			},
+			{
+				name: 'Update',
+				value: 'update',
+				action: 'Resolve or reopen a comment',
+				description: 'Mark a comment as resolved or as not resolved',
+			},
+		],
 		default: 'create',
 	},
 	{
@@ -241,7 +294,26 @@ export const properties: INodeProperties[] = [
 		type: 'options',
 		noDataExpression: true,
 		displayOptions: { show: { resource: ['linkedWorkItem'] } },
-		options: [{ name: 'Create', value: 'create', action: 'Link two work items' }],
+		options: [
+			{
+				name: 'Create',
+				value: 'create',
+				action: 'Link two work items',
+				description: 'Link the work item to a target work item with a role',
+			},
+			{
+				name: 'Delete',
+				value: 'delete',
+				action: 'Remove a link between two work items',
+				description: 'Remove the link with this role to the target work item',
+			},
+			{
+				name: 'Get Many',
+				value: 'getAll',
+				action: 'Get many links of a work item',
+				description: 'Read the links from the work item, or the links to it',
+			},
+		],
 		default: 'create',
 	},
 	...documentProperties.slice(0, 2),
@@ -256,8 +328,12 @@ export const properties: INodeProperties[] = [
 	{ ...projectField, displayOptions: { show: { resource: ['project'], operation: ['get'] } } },
 
 	// Work item
-	workItemId({ resource: ['workItem'], operation: ['delete', 'get', 'update'] }),
-	workItemId({ resource: ['comment', 'linkedWorkItem'] }),
+	workItemField('workItemId', 'Work Item', 'The work item', {
+		show: { resource: ['workItem'], operation: ['delete', 'get', 'update'] },
+	}),
+	workItemField('workItemId', 'Work Item', 'The work item', {
+		show: { resource: ['comment', 'linkedWorkItem'] },
+	}),
 	{
 		displayName: 'Type Name or ID',
 		name: 'type',
@@ -321,6 +397,47 @@ export const properties: INodeProperties[] = [
 		options: [
 			{ displayName: 'Title', name: 'title', type: 'string', default: '' },
 			...workItemFields,
+			{
+				displayName: 'Workflow Action Name or ID',
+				name: 'workflowAction',
+				type: 'options',
+				typeOptions: {
+					loadOptionsMethod: 'getWorkflowActions',
+					loadOptionsDependsOn: ['project.value', 'workItemId.value'],
+				},
+				default: '',
+				description:
+					'Run this action of the workflow, for example Approve. The list needs Polarion 2310 or later. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+			},
+		],
+	},
+	{
+		displayName: 'Options',
+		name: 'readOptions',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
+		displayOptions: { show: { resource: ['workItem'], operation: ['get', 'getAll'] } },
+		options: [
+			{
+				displayName: 'Revision',
+				name: 'revision',
+				type: 'string',
+				default: '',
+				placeholder: '1234',
+				description:
+					'Read the work item as it was in this revision. Get Many needs Polarion 2404 or later.',
+			},
+			{
+				displayName: 'Sort',
+				name: 'sort',
+				type: 'string',
+				default: '',
+				placeholder: '-updated',
+				description:
+					'Comma-separated field names. A minus sign before a name sorts in descending order.',
+				displayOptions: { show: { '/operation': ['getAll'] } },
+			},
 		],
 	},
 	...getManyFields('workItem'),
@@ -334,25 +451,92 @@ export const properties: INodeProperties[] = [
 			'Polarion query in Lucene syntax, as in the search field of Polarion. Empty: all work items of the project.',
 		displayOptions: { show: { resource: ['workItem'], operation: ['getAll'] } },
 	},
-	...outputField({ resource: ['workItem'], operation: ['get', 'getAll', 'update'] }),
+	...outputField({ resource: ['workItem'], operation: ['create', 'get', 'getAll', 'update'] }),
 
 	// Project
 	...getManyFields('project'),
 	...outputField({ resource: ['project'] }),
 
+	// User
+	{
+		displayName: 'User',
+		name: 'userId',
+		type: 'resourceLocator',
+		default: { mode: 'list', value: '' },
+		required: true,
+		displayOptions: { show: { resource: ['user'], operation: ['get'] } },
+		modes: [
+			{
+				displayName: 'From List',
+				name: 'list',
+				type: 'list',
+				typeOptions: { searchListMethod: 'searchUsers', searchable: true },
+			},
+			{ displayName: 'ID', name: 'id', type: 'string', placeholder: 'jdoe' },
+		],
+	},
+	...getManyFields('user'),
+	{
+		displayName: 'Query',
+		name: 'userQuery',
+		type: 'string',
+		default: '',
+		placeholder: 'name:Doe*',
+		description: 'Polarion query in Lucene syntax. Empty: all users.',
+		displayOptions: { show: { resource: ['user'], operation: ['getAll'] } },
+	},
+	...outputField({ resource: ['user'] }),
+
 	// Comment
 	{
 		...html('Text', 'text', 'Text of the comment. HTML is allowed.'),
 		required: true,
-		displayOptions: { show: { resource: ['comment'] } },
+		displayOptions: { show: { resource: ['comment'], operation: ['create'] } },
 	},
 	{
 		displayName: 'Title',
 		name: 'commentTitle',
 		type: 'string',
 		default: '',
-		displayOptions: { show: { resource: ['comment'] } },
+		displayOptions: { show: { resource: ['comment'], operation: ['create'] } },
 	},
+	{
+		displayName: 'Reply To Name or ID',
+		name: 'replyTo',
+		type: 'options',
+		typeOptions: {
+			loadOptionsMethod: 'getComments',
+			loadOptionsDependsOn: ['project.value', 'workItemId.value'],
+		},
+		default: '',
+		description:
+			'Make the comment a reply to this comment. Empty: a new comment. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+		displayOptions: { show: { resource: ['comment'], operation: ['create'] } },
+	},
+	{
+		displayName: 'Comment Name or ID',
+		name: 'commentId',
+		type: 'options',
+		typeOptions: {
+			loadOptionsMethod: 'getComments',
+			loadOptionsDependsOn: ['project.value', 'workItemId.value'],
+		},
+		required: true,
+		default: '',
+		description:
+			'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+		displayOptions: { show: { resource: ['comment'], operation: ['update'] } },
+	},
+	{
+		displayName: 'Resolved',
+		name: 'resolved',
+		type: 'boolean',
+		default: true,
+		description: 'Whether the comment is resolved',
+		displayOptions: { show: { resource: ['comment'], operation: ['update'] } },
+	},
+	...getManyFields('comment'),
+	...outputField({ resource: ['comment'], operation: ['getAll', 'update'] }),
 
 	// Linked work item
 	{
@@ -364,19 +548,43 @@ export const properties: INodeProperties[] = [
 		typeOptions: { loadOptionsMethod: 'getLinkRoles', loadOptionsDependsOn: ['project.value'] },
 		required: true,
 		default: '',
-		displayOptions: { show: { resource: ['linkedWorkItem'] } },
+		displayOptions: { show: { resource: ['linkedWorkItem'], operation: ['create', 'delete'] } },
+	},
+	workItemField(
+		'targetWorkItemId',
+		'Target Work Item',
+		'The work item at the other end of the link. The list shows the selected project; for another project enter OtherProject/WI-456 as ID.',
+		{ show: { resource: ['linkedWorkItem'], operation: ['create', 'delete'] } },
+	),
+	{
+		displayName: 'Suspect',
+		name: 'suspect',
+		type: 'boolean',
+		default: false,
+		description: 'Whether to mark the link as suspect, so that people review it',
+		displayOptions: { show: { resource: ['linkedWorkItem'], operation: ['create'] } },
 	},
 	{
-		displayName: 'Target Work Item ID',
-		name: 'targetWorkItemId',
-		type: 'string',
-		required: true,
-		default: '',
-		placeholder: 'WI-456',
-		description:
-			'The work item to link to. WI-456 for one in the same project, OtherProject/WI-456 for one in another project.',
-		displayOptions: { show: { resource: ['linkedWorkItem'] } },
+		displayName: 'Direction',
+		name: 'direction',
+		type: 'options',
+		default: 'outgoing',
+		options: [
+			{
+				name: 'From This Work Item',
+				value: 'outgoing',
+				description: 'Links that this work item has to other work items',
+			},
+			{
+				name: 'To This Work Item',
+				value: 'incoming',
+				description: 'Links that other work items have to this one. Needs Polarion 2512 or later.',
+			},
+		],
+		displayOptions: { show: { resource: ['linkedWorkItem'], operation: ['getAll'] } },
 	},
+	...getManyFields('linkedWorkItem'),
+	...outputField({ resource: ['linkedWorkItem'], operation: ['getAll'] }),
 
 	// Document and document part
 	...documentProperties.slice(2),

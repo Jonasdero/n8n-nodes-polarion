@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+- Work items: the editor finds work items by ID or title. Old workflows with a typed work item ID keep working.
+- Work Item Update: run a workflow action such as Approve, alone or with field changes.
+- Work Item Get and Get Many: the options Revision and Sort.
+- Work Item Create returns the new work item with its fields, in the selected output. Before, it returned only the JSON:API type and ID: `type` was `workitems`, now it is the work item type.
+- Assignees: select users from a list. Old comma-separated user IDs keep working; the editor shows them only after you select the users again.
+- Linked Work Item: list the links from or to a work item, delete a link, mark a new link as suspect.
+- Comment: list the comments of a work item, reply to a comment, resolve or reopen a comment.
+- User: get and list users.
+- Output Simplified (Plain Text): all fields, with texts as plain strings without HTML, for AI agents.
+- README: a query cheat sheet and notes for AI agents.
+
 ## 0.2.0
 
 - Document: list, create and update documents. Import From Word creates a document from a .docx file and waits for the import.
