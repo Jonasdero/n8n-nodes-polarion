@@ -97,6 +97,76 @@ export function simplify(resource: IDataObject): IDataObject {
 	return result;
 }
 
+/** The character of a numeric entity; an entity beyond Unicode stays as it is */
+const character = (code: number, entity: string) =>
+	code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+
+/** Plain text of an HTML text: tags out, line breaks for blocks, the common entities decoded */
+export function htmlToText(html: string): string {
+	return (
+		html
+			// A link to a work item is an empty element with the ID in data-item-id
+			.replace(/<[^>]*\bdata-item-id="([^"]*)"[^>]*>/gi, ' $1 ')
+			.replace(/<\/t[dh]>/gi, ' ')
+			.replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr)>/gi, '\n')
+			.replace(/<[^>]*>/g, '')
+			.replace(/&nbsp;/g, ' ')
+			.replace(/&lt;/g, '<')
+			.replace(/&gt;/g, '>')
+			.replace(/&quot;/g, '"')
+			.replace(/&#(\d+);/g, (entity, code: string) => character(Number(code), entity))
+			.replace(/&#x([0-9a-f]+);/gi, (entity, code: string) => character(parseInt(code, 16), entity))
+			.replace(/&amp;/g, '&')
+			.replace(/[ \t]+/g, ' ')
+			.replace(/ ?\n ?/g, '\n')
+			.replace(/\n{3,}/g, '\n\n')
+			.trim()
+	);
+}
+
+/** A simplified resource with each rich text (`{type: 'text/html', value}`) as plain string */
+export function withPlainText(resource: IDataObject): IDataObject {
+	const result: IDataObject = {};
+	for (const [key, value] of Object.entries(resource)) {
+		const text = value as IDataObject | null;
+		const rich =
+			text && typeof text === 'object' && typeof text.value === 'string'
+				? String(text.type ?? '')
+				: '';
+		// The content of a document part is an HTML string, not a text object
+		if (key === 'content' && typeof value === 'string') {
+			result[key] = htmlToText(value);
+			continue;
+		}
+		result[key] = rich.startsWith('text/')
+			? rich === 'text/html'
+				? htmlToText(text!.value as string)
+				: text!.value
+			: value;
+	}
+	return result;
+}
+
+export const luceneTerm = (word: string) => word.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, '\\$&');
+
+/** Polarion query for exactly this work item ID, as typed or in upper case */
+export const workItemIdQuery = (word: string) =>
+	[...new Set([word, word.toUpperCase()])].map((w) => `id:${luceneTerm(w)}`).join(' OR ');
+
+/** Polarion query that finds work items whose ID or title starts with each word of the filter */
+export function workItemSearchQuery(filter: string): string {
+	return filter
+		.trim()
+		.split(/\s+/)
+		.filter(Boolean)
+		.map((word) => {
+			// IDs are case-sensitive and usually upper case; titles are not case-sensitive
+			const ids = [...new Set([word, word.toUpperCase()])].map((w) => `id:${luceneTerm(w)}*`);
+			return `(${[...ids, `title:${luceneTerm(word)}*`].join(' OR ')})`;
+		})
+		.join(' AND ');
+}
+
 /**
  * Reads pages until the limit, an empty page, the last page or a page for which `isLast` is true. The last page has
  * no next link; without links, it is a short page. The page size stays the same on every page, so page numbers keep
@@ -214,6 +284,8 @@ export async function polarionRequest(
 		multipart?: { body: Buffer; contentType: string };
 		/** First Polarion version with this endpoint, named in the message when Polarion does not know the address */
 		since?: string;
+		/** False for a request that must not run twice, such as a PATCH with a workflow action */
+		retry?: boolean;
 	} = {},
 ): Promise<IDataObject> {
 	const credentials = await this.getCredentials('polarionApi');
@@ -231,7 +303,8 @@ export async function polarionRequest(
 		ignoreHttpStatusErrors: true,
 		skipSslCertificateValidation: credentials.ignoreSslIssues === true,
 	};
-	const retries = method === 'GET' || method === 'PATCH' ? RETRY_DELAYS_MS : [];
+	const retries =
+		options.retry !== false && (method === 'GET' || method === 'PATCH') ? RETRY_DELAYS_MS : [];
 	for (let attempt = 0; ; attempt++) {
 		let response: { statusCode: number; body: unknown };
 		try {
@@ -368,11 +441,13 @@ export async function polarionList(
 	qs: IDataObject,
 	limit: number,
 	isLast?: (page: IDataObject[]) => boolean,
+	since?: string,
 ): Promise<IDataObject[]> {
 	return await paginate(
 		async (pageNumber, pageSize) =>
 			await polarionRequest.call(this, 'GET', path, {
 				qs: { ...qs, 'page[size]': pageSize, 'page[number]': pageNumber },
+				since,
 			}),
 		limit,
 		isLast,

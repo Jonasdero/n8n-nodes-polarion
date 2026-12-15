@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
 	describeFailure,
+	htmlToText,
+	withPlainText,
+	workItemIdQuery,
+	workItemSearchQuery,
 	MAX_PAGES,
 	multipartBody,
 	paginate,
@@ -323,5 +327,53 @@ test('names the Polarion version only when Polarion does not know the address', 
 	assert.doesNotMatch(
 		await fail(answer(404, "Document 'P/_default/X' was not found.")),
 		/needs Polarion/,
+	);
+});
+
+test('plain text output turns rich texts into strings and keeps other values', () => {
+	assert.equal(
+		htmlToText('<p>Brake &amp; <b>stop</b></p><p>within&nbsp;2&lt;s</p>'),
+		'Brake & stop\nwithin 2<s',
+	);
+	assert.equal(
+		htmlToText(
+			'<p>See <span class="polarion-rte-link" data-type="workItem" data-item-id="WI-5" data-option-id="long"></span>.</p><table><tr><td>A</td><td>B</td></tr></table>',
+		),
+		'See WI-5 .\nA B',
+	);
+	assert.equal(htmlToText('50 &#176;C &#x2264; 60'), '50 °C ≤ 60');
+	assert.equal(htmlToText('&#99999999; &#x110000;'), '&#99999999; &#x110000;');
+	assert.deepEqual(withPlainText({ content: '<h2>Scope</h2><p>Text</p>' }), {
+		content: 'Scope\nText',
+	});
+	assert.deepEqual(
+		withPlainText({
+			id: 'P/WI-1',
+			description: { type: 'text/html', value: '<p>a<br>b</p>' },
+			note: { type: 'text/plain', value: '<kept>' },
+			priority: '50.0',
+			relationships: { author: 'u' },
+		}),
+		{
+			id: 'P/WI-1',
+			description: 'a\nb',
+			note: '<kept>',
+			priority: '50.0',
+			relationships: { author: 'u' },
+		},
+	);
+});
+
+test('work item search matches ID or title per word and escapes query syntax', () => {
+	assert.equal(workItemSearchQuery('  '), '');
+	assert.equal(workItemSearchQuery('DP-54'), '(id:DP\\-54* OR title:DP\\-54*)');
+	assert.equal(
+		workItemSearchQuery('brake ped'),
+		'(id:brake* OR id:BRAKE* OR title:brake*) AND (id:ped* OR id:PED* OR title:ped*)',
+	);
+	assert.equal(workItemIdQuery('dp-5'), 'id:dp\\-5 OR id:DP\\-5');
+	assert.equal(
+		workItemSearchQuery('a:(b)'),
+		'(id:a\\:\\(b\\)* OR id:A\\:\\(B\\)* OR title:a\\:\\(b\\)*)',
 	);
 });

@@ -18,20 +18,21 @@ n8n must reach Polarion over the network. n8n Cloud cannot reach a Polarion in a
 
 **Polarion** (action node)
 
-| Resource         | Operations                                                                  |
-| ---------------- | --------------------------------------------------------------------------- |
-| Project          | Get, Get Many                                                               |
-| Work Item        | Get, Get Many (Polarion query), Create (also in a document), Update, Delete |
-| Comment          | Create (on a work item)                                                     |
-| Linked Work Item | Create (a link from one work item to another)                               |
-| Document         | Get, Get Many, Create, Update, Import From Word                             |
-| Document Part    | Get, Get Many, Create (heading, text, work item), Move, Delete              |
+| Resource         | Operations                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| Project          | Get, Get Many                                                                                            |
+| Work Item        | Get, Get Many (Polarion query), Create (also in a document), Update (fields and workflow action), Delete |
+| Comment          | Create (also as reply), Get Many, Update (resolve or reopen)                                             |
+| Linked Work Item | Create (also as suspect), Get Many (from or to the work item), Delete                                    |
+| User             | Get, Get Many                                                                                            |
+| Document         | Get, Get Many, Create, Update, Import From Word                                                          |
+| Document Part    | Get, Get Many, Create (heading, text, work item), Move, Delete                                           |
 
 Delete removes the work item from Polarion for good. It returns `{"deleted": true, "id": "<project>/<work item>"}`.
 
 The node is usable as a tool of the n8n AI Agent node.
 
-The editor loads choices from Polarion: projects, spaces, documents and parts as lists with search, and work item types, statuses, priorities, severities, link roles, document types and document statuses as dropdowns. Each list also accepts an ID or an expression.
+The editor loads choices from Polarion: projects, work items, users, spaces, documents and parts as lists with search, and work item types, statuses, priorities, severities, assignees, link roles, workflow actions, comments, document types and document statuses as dropdowns. Each list also accepts an ID or an expression. The work item list finds work items whose ID or title starts with the words you type.
 
 For an endpoint without an operation here, for example test runs, plans or attachments, use the **HTTP Request** node with the **Polarion API** credential. Give the full address, for example `GET https://polarion.example.com/polarion/rest/v1/projects/MyProject/testruns`. The [REST API reference](#resources) lists all endpoints.
 
@@ -74,6 +75,35 @@ Tested with n8n 2.50. The tests used the first version of each Polarion release.
 
 Select the project from the list, or give its ID. Work item IDs work with or without the project: `WI-123` or `MyProject/WI-123`. A work item ID with another project fails, so a node never changes a work item in a project you did not select. In the same way, a full part ID such as `MyProject/_default/Specification/workitem_WI-12` must belong to the selected document. Only the target of Linked Work Item Create can be in another project. IDs are case-sensitive.
 
+### Polarion versions
+
+Some operations need a newer Polarion. The node says so when Polarion does not know the operation.
+
+| Operation                                              | Polarion      |
+| ------------------------------------------------------ | ------------- |
+| The list of workflow actions                           | 2310 or later |
+| Work Item Get Many with the option Revision            | 2404 or later |
+| Linked Work Item Get Many, direction To This Work Item | 2512 or later |
+
+### Queries
+
+Work Item Get Many, User Get Many and the trigger take a Polarion query in Lucene syntax, as in the search field of Polarion.
+
+| Goal                                     | Query                                |
+| ---------------------------------------- | ------------------------------------ |
+| Work items of a type and status          | `type:requirement AND status:open`   |
+| A word in the title (not case-sensitive) | `title:brake*`                       |
+| IDs that start with a prefix             | `id:WI-12*` (IDs are case-sensitive) |
+| Changed since a date                     | `updated:[20260101 TO *]`            |
+| Not resolved                             | `NOT HAS_VALUE:resolution`           |
+| Text in any field                        | `brake pedal`                        |
+
+Sort Get Many with the option **Sort**, for example `-updated` for the latest change first or `id` for ascending IDs.
+
+### Use with an AI agent
+
+The node is usable as a tool of the AI Agent node. Set **Output** to **Simplified (Plain Text)**: the agent then reads all fields, and texts such as the description arrive without HTML. Put a query example from the table above into the tool description, and let the agent fill **Query** with `$fromAI()`.
+
 ### Documents
 
 Some document operations need a newer Polarion. The node says so when Polarion does not know the operation.
@@ -100,9 +130,10 @@ The node does not delete documents and does not change the content of a document
 
 ### Output
 
-Get, Get Many, Update, Document Get and Document Part Get have the option **Output**:
+The read operations and Work Item Create and Update have the option **Output**:
 
 - **Simplified** (default): a flat object with the basic fields of Polarion.
+- **Simplified (Plain Text)**: a flat object with all fields. Each text, such as the description or the text of a comment, is a plain string without HTML.
 - **Raw**: the JSON:API resource as Polarion sends it, with all fields.
 - **Selected Fields**: only the fields you name, for example `title,status,assignee`.
 
@@ -115,9 +146,11 @@ The simplified object has these keys:
 | `attribute_<name>` | an attribute named `id` or `relationships` whose value differs from the key above, for example `attribute_id: "WI-123"` |
 | `relationships`    | for each relationship, the ID of the related resource, or a list of IDs                                                 |
 
-Work Item Create, Comment Create, Linked Work Item Create and Document Part Create return the resource that Polarion sends back: its type and full ID. Document Create, Update and Import From Word, and Document Part Move return the document or part, read again after the change.
+Work Item Create reads the new work item and returns it in the selected output. Comment Create, Linked Work Item Create and Document Part Create return the resource that Polarion sends back: its type and full ID. Linked Work Item Delete returns `{"deleted": true, "id": "<project>/<work item>/<role>/<target project>/<target>"}`. Document Create, Update and Import From Word, and Document Part Move return the document or part, read again after the change.
 
-For document parts, **Simplified** contains all fields, also the text of the part.
+For document parts, comments and links, **Simplified** contains all fields, also the text.
+
+**Workflow actions:** Work Item Update has the field **Workflow Action**, for example Approve. The list shows the actions that the workflow allows for the work item now. An action whose description names fields ("Needs: resolution") fails unless the work item has a value for these fields; set them in the same update.
 
 ### Custom fields
 
