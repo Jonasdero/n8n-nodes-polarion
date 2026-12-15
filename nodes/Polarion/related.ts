@@ -30,7 +30,7 @@ function childId(item: Item, name: string, kind = 'comment'): string {
 	if (input.includes('/') && input !== `${workItem(item).id}/${id}`) {
 		throw new NodeOperationError(
 			item.context.getNode(),
-			`The ${kind} "${input}" is not a ${kind} of work item ${workItem(item).id}`,
+			`The ${kind} "${input}" is not ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} of work item ${workItem(item).id}`,
 			{ itemIndex: item.i },
 		);
 	}

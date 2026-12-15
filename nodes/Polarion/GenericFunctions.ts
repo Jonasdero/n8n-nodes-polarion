@@ -450,12 +450,12 @@ export async function waitForJob(
 		) {
 			if (status.type === 'OK') return job;
 			throw new Error(
-				`The Polarion job "${String(attributes.name ?? jobId)}" ended with ${String(status.type ?? attributes.state)}${status.message ? `: ${String(status.message)}` : ''}`,
+				`The Polarion job "${String(attributes.name ?? jobId)}" ended with ${String(status.type ?? attributes.state)}${status.message ? `: ${String(status.message)}` : ''}. Check the result in Polarion before you run the node again.`,
 			);
 		}
 		if (Date.now() >= end) {
 			throw new Error(
-				`The Polarion job ${jobId} still runs after ${Math.round(timeoutMs / 60_000)} minutes. Polarion can still finish it: check the job and the document in Polarion before you run the node again.`,
+				`The Polarion job ${jobId} still runs after ${Math.round(timeoutMs / 60_000)} minutes. Polarion can still finish it: check the job and its result in Polarion before you run the node again.`,
 			);
 		}
 		await sleep(intervalMs);

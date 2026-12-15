@@ -74,6 +74,13 @@ export async function testRunOperation(item: Item, operation: string): Promise<I
 	if (operation === 'create') {
 		const id = value(item, 'newTestRunId');
 		const template = value(item, 'template');
+		if (template.includes('/') && !template.startsWith(`${project}/`)) {
+			throw new NodeOperationError(
+				context.getNode(),
+				`The template "${template}" is not in project ${project}`,
+				{ itemIndex: i },
+			);
+		}
 		const attributes = attributesOf(
 			context.getNodeParameter('testRunFields', i, {}) as IDataObject,
 		);
@@ -166,11 +173,9 @@ export async function testRunOperation(item: Item, operation: string): Promise<I
 		try {
 			await waitForJob.call(context, jobId, Number(options.timeout ?? 10) * 60_000);
 		} catch (cause) {
-			throw new NodeOperationError(
-				context.getNode(),
-				`xUnit import job ${jobId}: ${(cause as Error).message} Check the test run in Polarion before you run the node again.`,
-				{ itemIndex: i },
-			);
+			throw new NodeOperationError(context.getNode(), `xUnit import: ${(cause as Error).message}`, {
+				itemIndex: i,
+			});
 		}
 		// The import is done: a failed read must not fail the item, a retry would import again
 		try {

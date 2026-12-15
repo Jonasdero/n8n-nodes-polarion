@@ -173,6 +173,7 @@ export function customValue(kind: string, input: unknown): unknown {
 	if (kind === 'date') {
 		// A Date is a moment: its calendar day is the day where n8n runs, not the day in UTC
 		if (input instanceof Date) {
+			if (Number.isNaN(input.getTime())) throw new Error('The date is not valid');
 			const pad = (n: number) => String(n).padStart(2, '0');
 			return `${input.getFullYear()}-${pad(input.getMonth() + 1)}-${pad(input.getDate())}`;
 		}

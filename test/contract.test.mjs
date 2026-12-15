@@ -373,3 +373,53 @@ test('every request of the nodes is in the Polarion REST API description', async
 		}
 	}
 });
+
+test('inputs of another parent or a stale field stop before any change in Polarion', async () => {
+	const cases = [
+		[{ resource: 'testRun', operation: 'delete', testRunId: 'Q/R1' }, /not in project P/],
+		[
+			{ resource: 'testRun', operation: 'create', template: 'Q/xUnit' },
+			/template "Q\/xUnit" is not in project P/,
+		],
+		[
+			{
+				resource: 'testRun',
+				operation: 'create',
+				newTestRunId: 'R1',
+				testRunFields: { attributesJson: '{"id":"R2"}' },
+			},
+			/set twice/,
+		],
+		[
+			{
+				resource: 'attachment',
+				operation: 'delete',
+				workItemId: 'WI-1',
+				attachmentId: 'P/WI-2/1-a.txt',
+			},
+			/not an attachment of work item P\/WI-1/,
+		],
+		[
+			{
+				resource: 'workItem',
+				operation: 'create',
+				type: 'task',
+				title: 'T',
+				customFields: { mappingMode: 'defineBelow', value: { gone: 'x' } },
+			},
+			/Custom field gone is not a field of work item type task/,
+		],
+	];
+	for (const [parameters, message] of cases) {
+		const requests = [];
+		await assert.rejects(
+			new Polarion().execute.call(context({ project, ...parameters }, requests)),
+			message,
+			JSON.stringify(parameters),
+		);
+		assert.deepEqual(
+			requests.filter((r) => r.method !== 'GET').map((r) => `${r.method} ${r.url}`),
+			[],
+		);
+	}
+});
