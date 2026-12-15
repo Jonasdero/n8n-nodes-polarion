@@ -446,3 +446,8 @@ test('reads the file name of a download from unusual headers', () => {
 	assert.equal(fileNameOf("attachment; filename*=UTF-8''%C3%84.txt"), 'Ä.txt');
 	assert.equal(fileNameOf('inline'), '');
 });
+
+test('a custom date from a Date object keeps the local calendar day', () => {
+	assert.equal(customValue('date', new Date(2026, 4, 2, 0, 30)), '2026-05-02');
+	assert.equal(fileNameOf('attachment; xfilename=evil.txt; filename=real.txt'), 'real.txt');
+});

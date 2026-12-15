@@ -106,7 +106,7 @@ export async function testRunOperation(item: Item, operation: string): Promise<I
 		try {
 			return await read(lastSegment(created?.id));
 		} catch {
-			return [created];
+			return item.shape([created]);
 		}
 	}
 
@@ -177,7 +177,16 @@ export async function testRecordOperation(item: Item, operation: string): Promis
 		);
 	}
 
-	const testCase = fullWorkItemId(project, value(item, 'testCaseId'));
+	// A test run can hold test cases of other projects: a short ID is in the selected project
+	const caseInput = value(item, 'testCaseId');
+	const testCase = caseInput.includes('/') ? caseInput : fullWorkItemId(project, caseInput);
+	if (!/^[^/]+\/[^/]+$/.test(testCase)) {
+		throw new NodeOperationError(
+			context.getNode(),
+			`The test case "${caseInput}" is not a work item ID such as WI-1 or MyProject/WI-1`,
+			{ itemIndex: i },
+		);
+	}
 	const fields = context.getNodeParameter('testRecordFields', i, {}) as IDataObject;
 	const attributes: IDataObject = {};
 	const result = value(item, 'testResult');
@@ -213,11 +222,13 @@ export async function testRecordOperation(item: Item, operation: string): Promis
 		});
 		// The ID ends with project, test case and iteration: MyProject/Run 1/MyProject/WI-1/0
 		const created = ((body.data as IDataObject[]) ?? [])[0];
-		const [, , caseProject, caseId, iteration] = String(created?.id ?? '').split('/');
+		const [caseProject, caseId, iteration] = String(created?.id ?? '')
+			.split('/')
+			.slice(-3);
 		try {
 			return await read(`${records}/${seg(caseProject)}/${seg(caseId)}/${seg(iteration)}`);
 		} catch {
-			return [created];
+			return item.shape([created]);
 		}
 	}
 

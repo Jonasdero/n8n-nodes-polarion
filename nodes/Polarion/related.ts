@@ -219,7 +219,9 @@ export async function attachmentOperation(item: Item, operation: string): Promis
 				},
 				{
 					field: 'files',
-					name: fileName,
+					// Polarion stores the upload in a temporary file under this name, which fails for non-ASCII characters
+					// on servers without a UTF-8 file system encoding; the name of the attachment comes from `fileName` above
+					name: fileName.replace(/[^\x20-\x7e]/g, '_'),
 					type: binary.mimeType || 'application/octet-stream',
 					data: await context.helpers.getBinaryDataBuffer(i, field),
 				},
@@ -230,7 +232,7 @@ export async function attachmentOperation(item: Item, operation: string): Promis
 		try {
 			return await read(lastSegment(created?.id));
 		} catch {
-			return [created];
+			return item.shape([created]);
 		}
 	}
 	const attachment = childId(item, 'attachmentId', 'attachment');

@@ -320,7 +320,7 @@ const runs = [
 		resource: 'testRecord',
 		operation: 'update',
 		testRunId: 'R1',
-		testCaseId: 'P/WI-1',
+		testCaseId: 'Library/TC-1',
 		testResult: 'failed',
 		iteration: 0,
 	},

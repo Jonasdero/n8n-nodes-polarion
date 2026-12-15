@@ -321,7 +321,7 @@ export const testProperties: INodeProperties[] = [
 	workItemField(
 		'testCaseId',
 		'Test Case',
-		'The test case work item',
+		'The test case work item. The list shows the selected project; for another project enter OtherProject/WI-456 as ID.',
 		show('testRecord', ['create', 'update']),
 	),
 	{

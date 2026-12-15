@@ -117,7 +117,7 @@ The list needs Polarion 2512 or later. It leaves out fields with several values,
 
 ### Attachments
 
-**Upload** attaches the file of an input binary field to a work item. The file name of the binary field is used unless you set **File Name**. **Download** puts the file of an attachment into an output binary field. Attachment IDs look like `1-notes.txt`; the full ID `MyProject/WI-1/1-notes.txt` works too.
+**Upload** attaches the file of an input binary field to a work item. The file name of the binary field is used unless you set **File Name**. **Download** puts the file of an attachment into an output binary field. A Polarion server whose Java does not use UTF-8 for file names refuses names with characters such as ä (HTTP 500 "Malformed input" in the server log): set an ASCII **File Name**, or set the server locale to UTF-8. Attachment IDs look like `1-notes.txt`; the full ID `MyProject/WI-1/1-notes.txt` works too.
 
 ### Test runs
 

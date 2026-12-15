@@ -97,18 +97,18 @@ export async function getCustomFields(this: ILoadOptionsFunctions): Promise<Reso
 	const param = (name: string) =>
 		String(this.getCurrentNodeParameter(name, { extractValue: true }) ?? '').trim();
 	const project = param('project');
+	const create = param('operation') === 'create';
 	// An expression that the editor cannot resolve yet arrives as text: there is no type to list fields for
-	if (['project', 'type', 'workItemId'].some((name) => param(name).startsWith('='))) {
+	if ([project, param(create ? 'type' : 'workItemId')].some((v) => v.startsWith('='))) {
 		return {
 			fields: [],
 			emptyFieldsNotice:
 				'The project, type or work item is an expression. Set the custom fields in Custom Attributes (JSON).',
 		};
 	}
-	const type =
-		param('operation') === 'create'
-			? param('type')
-			: param('workItemId') && (await workItemType.call(this, project, param('workItemId')));
+	const type = create
+		? param('type')
+		: param('workItemId') && (await workItemType.call(this, project, param('workItemId')));
 	if (!project || !type) return { fields: [] };
 	let fields: Awaited<ReturnType<typeof fieldsOf>>;
 	try {
@@ -163,8 +163,12 @@ export function customValue(kind: string, input: unknown): unknown {
 		return kind === 'integer' ? Math.trunc(number) : number;
 	}
 	if (kind === 'date') {
-		const text = input instanceof Date ? input.toISOString() : String(input);
-		return text.slice(0, 10);
+		// A Date is a moment: its calendar day is the day where n8n runs, not the day in UTC
+		if (input instanceof Date) {
+			const pad = (n: number) => String(n).padStart(2, '0');
+			return `${input.getFullYear()}-${pad(input.getMonth() + 1)}-${pad(input.getDate())}`;
+		}
+		return String(input).slice(0, 10);
 	}
 	if (kind === 'date-time') {
 		const date = new Date(input as string);
