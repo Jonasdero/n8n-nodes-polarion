@@ -172,3 +172,21 @@ export async function getToolParameters(
 }
 ```
 Use `resourceMapper` **only when necessary**, as it is more advanced.
+
+## In this repository
+
+The example under `loadOptionsMethod` above does not pass the lint. A field
+of type `options` or `multiOptions` with `loadOptionsMethod` needs this text.
+The lint rules `node-param-display-name-wrong-for-dynamic-options` and
+`node-param-description-wrong-for-dynamic-options` check it.
+
+| Type           | `displayName` ends with | `description` ends with                                                                                          |
+| -------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `options`      | `Name or ID`            | `Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>` |
+| `multiOptions` | `Names or IDs`          | `Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>`   |
+
+- One period after the fixed text is allowed.
+- Write the description as a plain string. The rule cannot read a template
+  literal with a placeholder such as `${url}`.
+- Text before the fixed part is allowed, for example
+  `'The project workflow can refuse a status change. Choose from the list, …'`.

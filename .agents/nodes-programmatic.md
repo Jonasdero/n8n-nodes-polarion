@@ -74,3 +74,26 @@ async execute(
 - Support `continueOnFail()` to allow workflows to proceed when possible
 - Programmatic-style nodes support both **light and full versioning**.
   See `.agents/versioning.md` for details.
+
+## In this repository
+
+- `execute()` throws only `NodeOperationError` or `NodeApiError`. The lint
+  rule `node-execute-block-wrong-error-thrown` checks this.
+- In a `catch` block of `execute()`, throw a `NodeApiError` or a
+  `NodeOperationError` as it is. Wrap each other value before you throw it:
+
+  ```typescript
+  const failure =
+  	error instanceof NodeApiError || error instanceof NodeOperationError
+  		? error
+  		: new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
+  throw failure;
+  ```
+
+- A helper outside `execute()` can throw `Error`. Each caller in `execute()`
+  must catch it and wrap it as above.
+- A message must not contain a token, a header or a full API response.
+- A message and its description must not contain the words "error",
+  "problem", "failure" or "mistake"
+  ([n8n UX guidelines](https://docs.n8n.io/integrations/creating-nodes/build/reference/ux-guidelines/)).
+  Say what happened and what the user can do.

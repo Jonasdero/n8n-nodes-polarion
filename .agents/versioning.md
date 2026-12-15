@@ -88,3 +88,17 @@ export class IfV1 implements INodeType {
     has different resources/operations compared to last version
 - **Do NOT** introduce full versioning when writing the very first
   version of the node
+
+## In this repository
+
+Saved workflows must keep working after a release. When a parameter changes
+its type, the saved workflows still hold the old value:
+
+- From `string` to `resourceLocator`: read the value with
+  `this.getNodeParameter(name, i, '', { extractValue: true })`. For an old
+  workflow, this returns the saved string. For a new workflow, it returns
+  the value of the resource locator.
+- Add a test that runs the operation with the old value shape and with the
+  new one.
+- Use a new node version when the old value cannot be read the new way, or
+  when the same value gets a different meaning.

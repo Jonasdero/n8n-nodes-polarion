@@ -33,6 +33,7 @@ When asked to build or update a node in this project, follow these steps:
    - Other files with helpers and extracted functions/classes
    - `package.json` (`n8n.nodes` and `n8n.credentials` entries)
 5. Quality checks:
+   - Run the gate in `AGENTS.md`, section "Way of working"
    - Build the project to ensure it actually builds
    - Run the linter to make sure that there aren't any warnings or
      errors
@@ -92,11 +93,6 @@ commands. Short overview of the commands:
   `n8n-node cloud-support enable` to enable strict mode + default ESLint config
   or `n8n-node cloud-support disable` to allow custom ESLint config (disables
   cloud eligibility)
-- `n8n-node release` - publish your community node package to npm.
-  This command handles the complete release process using `release-it`:
-  - Builds the node
-  - Runs linting checks
-  - Updates changelog
-  - Creates git tags
-  - Creates GitHub releases
-  - Publishes to npm
+- `n8n-node release` - do **not** run it on your computer. In this repository,
+  only the publish workflow runs it, after a maintainer pushes a version tag.
+  See [docs/github-actions.md](../docs/github-actions.md#release-a-version).
