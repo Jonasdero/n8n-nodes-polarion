@@ -3,8 +3,9 @@
 //   POLARION_URL=http://localhost:8612 POLARION_TOKEN=... POLARION_PROJECT=drivepilot \
 //   npm run build && npm run test:integration
 // Optional: POLARION_TYPE (work item type to create, default task), POLARION_LINK_TARGET (work item ID to link to),
-// POLARION_DOCUMENT_TYPE (document type, default the first of the project), POLARION_VERSION (for example 2304;
-// default 2612): the version decides which document operations the test expects to work.
+// POLARION_DOCUMENT_TYPE (document type, default the first of the project), POLARION_TEST_CASE_TYPE (default
+// testcase), POLARION_VERSION (for example 2304; default 2612): the version decides which operations the test
+// expects to work.
 // The document test creates documents named n8n-test-<time>; the REST API cannot delete documents.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -34,16 +35,26 @@ async function httpRequest(options) {
 		},
 		body: options.body ? (json ? JSON.stringify(options.body) : options.body) : undefined,
 	});
+	const headers = Object.fromEntries(response.headers);
+	if (options.encoding === 'arraybuffer') {
+		return { statusCode: response.status, body: await response.arrayBuffer(), headers };
+	}
 	const text = await response.text();
 	let body = text;
 	try {
 		// Like n8n: without `json` the body stays text
 		body = text && json ? JSON.parse(text) : text;
 	} catch {}
-	return { statusCode: response.status, body };
+	return { statusCode: response.status, body, headers };
 }
 
-function context(parameters, { staticData = {}, mode = 'trigger' } = {}) {
+const SAMPLE = {
+	fileName: 'sample.docx',
+	mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+	data: readFileSync(new URL('../fixtures/sample.docx', import.meta.url)),
+};
+
+function context(parameters, { staticData = {}, mode = 'trigger', file = SAMPLE } = {}) {
 	const get = (name, fallback) => {
 		const value = name in parameters ? parameters[name] : fallback;
 		return value && typeof value === 'object' && '__rl' in value ? value.value : value;
@@ -65,22 +76,24 @@ function context(parameters, { staticData = {}, mode = 'trigger' } = {}) {
 		helpers: {
 			httpRequestWithAuthentication: (_name, options) => httpRequest(options),
 			returnJsonArray: (items) => items.map((json) => ({ json })),
-			assertBinaryData: () => ({ fileName: 'sample.docx', mimeType: DOCX }),
-			getBinaryDataBuffer: async () =>
-				readFileSync(new URL('../fixtures/sample.docx', import.meta.url)),
+			assertBinaryData: () => ({ fileName: file.fileName, mimeType: file.mimeType }),
+			getBinaryDataBuffer: async () => file.data,
+			prepareBinaryData: async (data, fileName, mimeType) => ({ data, fileName, mimeType }),
 		},
 	};
 }
 
-const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const project = { __rl: true, mode: 'id', value: POLARION_PROJECT };
 const node = new Polarion();
-const load = (method, parameters = {}) =>
-	(node.methods.loadOptions[method] ?? node.methods.listSearch[method]).call(
-		context({ project, ...parameters }),
-	);
-const run = async (parameters) =>
-	(await new Polarion().execute.call(context({ project, ...parameters })))[0].map((i) => i.json);
+const load = (method, parameters = {}, filter) =>
+	(
+		node.methods.loadOptions[method] ??
+		node.methods.listSearch[method] ??
+		node.methods.resourceMapping[method]
+	).call(context({ project, ...parameters }), filter);
+const runItems = async (parameters, options) =>
+	(await new Polarion().execute.call(context({ project, ...parameters }, options)))[0];
+const run = async (parameters, options) => (await runItems(parameters, options)).map((i) => i.json);
 
 test('every action of the node works on the server', { skip }, async () => {
 	const projects = await run({ resource: 'project', operation: 'getAll', returnAll: true });
@@ -566,4 +579,239 @@ test('documents and their parts', { skip }, async () => {
 		],
 	);
 	assert.ok(importedParts.some((p) => /brake within 200 ms/.test(p.content ?? '')));
+});
+
+test('attachments of a work item', { skip }, async () => {
+	const [workItem] = await run({
+		resource: 'workItem',
+		operation: 'create',
+		type: TYPE,
+		title: `n8n attachment ${Date.now()}`,
+		additionalFields: {},
+	});
+	const file = { fileName: 'notes.txt', mimeType: 'text/plain', data: Buffer.from('Ä test file') };
+	const workItemId = workItem.id;
+	try {
+		const [uploaded] = await run(
+			{
+				resource: 'attachment',
+				operation: 'create',
+				workItemId,
+				binaryPropertyName: 'data',
+				attachmentOptions: { title: 'Notes' },
+			},
+			{ file },
+		);
+		assert.equal(uploaded.fileName, 'notes.txt');
+		assert.equal(uploaded.title, 'Notes');
+		assert.ok(uploaded.id.startsWith(`${workItemId}/`), uploaded.id);
+
+		const all = await run({
+			resource: 'attachment',
+			operation: 'getAll',
+			workItemId,
+			returnAll: true,
+		});
+		assert.deepEqual(
+			all.map((a) => a.id),
+			[uploaded.id],
+		);
+		const options = await load('getAttachments', { workItemId });
+		assert.deepEqual(
+			options.map((o) => o.name),
+			['Notes (notes.txt)'],
+		);
+		const attachmentId = options[0].value;
+		const [read] = await run({
+			resource: 'attachment',
+			operation: 'get',
+			workItemId,
+			attachmentId,
+		});
+		assert.equal(read.id, uploaded.id);
+
+		const [download] = await runItems({
+			resource: 'attachment',
+			operation: 'download',
+			workItemId,
+			attachmentId: uploaded.id,
+			binaryPropertyName: 'file',
+		});
+		assert.equal(download.json.fileName, 'notes.txt');
+		assert.equal(download.binary.file.fileName, 'notes.txt');
+		assert.equal(download.binary.file.data.toString(), 'Ä test file');
+
+		assert.deepEqual(
+			await run({ resource: 'attachment', operation: 'delete', workItemId, attachmentId }),
+			[{ deleted: true, id: uploaded.id }],
+		);
+		assert.deepEqual(
+			await run({ resource: 'attachment', operation: 'getAll', workItemId, returnAll: true }),
+			[],
+		);
+	} finally {
+		await run({ resource: 'workItem', operation: 'delete', workItemId });
+	}
+});
+
+test(
+	'test runs, test records and the xUnit import',
+	{ skip: skip || (VERSION < 2310 && 'needs 2310') },
+	async () => {
+		const stamp = Date.now();
+		const [testCase] = await run({
+			resource: 'workItem',
+			operation: 'create',
+			type: process.env.POLARION_TEST_CASE_TYPE || 'testcase',
+			title: `n8n test case ${stamp}`,
+			additionalFields: {},
+		});
+		const runIds = [];
+		try {
+			const templates = await load('getTestRunTemplates');
+			const xUnit = templates.find((t) => /xunit/i.test(t.value));
+			assert.ok(xUnit, `an xUnit template in ${templates.map((t) => t.value)}`);
+			for (const method of ['getTestRunStatuses', 'getTestResults']) {
+				assert.ok((await load(method)).length > 0, method);
+			}
+
+			const [created] = await run({
+				resource: 'testRun',
+				operation: 'create',
+				newTestRunId: `n8n run ${stamp}`,
+				template: xUnit.value,
+				testRunFields: { title: 'n8n test run' },
+			});
+			runIds.push(created.id);
+			assert.equal(created.id, `${POLARION_PROJECT}/n8n run ${stamp}`);
+			assert.equal(created.title, 'n8n test run');
+			const testRunId = { __rl: true, mode: 'id', value: `n8n run ${stamp}` };
+
+			const [record] = await run({
+				resource: 'testRecord',
+				operation: 'create',
+				testRunId,
+				testCaseId: testCase.id,
+				testResult: 'passed',
+				testRecordFields: { comment: 'ok', duration: 1.5 },
+			});
+			assert.equal(record.result, 'passed');
+			assert.equal(record.duration, 1.5);
+
+			const [changed] = await run({
+				resource: 'testRecord',
+				operation: 'update',
+				testRunId,
+				testCaseId: testCase.id,
+				testResult: 'failed',
+				iteration: 0,
+				testRecordFields: { comment: 'broke' },
+			});
+			assert.equal(changed.result, 'failed');
+
+			const [updated] = await run({
+				resource: 'testRun',
+				operation: 'update',
+				testRunId,
+				testRunUpdateFields: { status: 'inProgress' },
+			});
+			assert.equal(updated.status, 'inProgress');
+
+			const found = (await load('searchTestRuns', {}, 'n8n')).results;
+			assert.ok(
+				found.some((r) => r.value === `n8n run ${stamp}`),
+				JSON.stringify(found),
+			);
+
+			const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="n8n${stamp}" tests="2" failures="1">
+	<testcase classname="n8n${stamp}.Suite" name="passes" time="0.5"/>
+	<testcase classname="n8n${stamp}.Suite" name="fails" time="0.2"><failure message="expected 1">trace</failure></testcase>
+</testsuite>`;
+			await run(
+				{ resource: 'testRun', operation: 'importXUnit', testRunId, binaryPropertyName: 'data' },
+				{ file: { fileName: 'junit.xml', mimeType: 'text/xml', data: Buffer.from(xml) } },
+			);
+			const records = await run({
+				resource: 'testRecord',
+				operation: 'getAll',
+				testRunId,
+				returnAll: true,
+			});
+			assert.deepEqual(records.map((r) => r.result).sort(), ['failed', 'failed', 'passed']);
+
+			const runs = await run({
+				resource: 'testRun',
+				operation: 'getAll',
+				testRunQuery: `id:n8n\\ run\\ ${stamp}`,
+				returnAll: true,
+			});
+			assert.deepEqual(
+				runs.map((r) => r.id),
+				[created.id],
+			);
+		} finally {
+			for (const id of runIds) {
+				await run({ resource: 'testRun', operation: 'delete', testRunId: id });
+			}
+			// The import creates a test case per xUnit test case and a defect per failure, named after the suite
+			const imported = await run({
+				resource: 'workItem',
+				operation: 'getAll',
+				query: `title:n8n${stamp}*`,
+				returnAll: true,
+			});
+			for (const workItemId of [testCase.id, ...imported.map((w) => w.id)]) {
+				await run({ resource: 'workItem', operation: 'delete', workItemId });
+			}
+		}
+	},
+);
+
+test('custom fields of a work item type', { skip }, async () => {
+	const mapper = await load('getCustomFields', { operation: 'create', type: TYPE });
+	if (VERSION < 2512) {
+		assert.deepEqual(mapper.fields, []);
+		assert.match(mapper.emptyFieldsNotice, /from version 2512 on/);
+		return;
+	}
+	const ids = mapper.fields.map((f) => f.id);
+	assert.ok(ids.includes('dueDate'), ids.join(','));
+	assert.ok(!ids.includes('title') && !ids.includes('status'), 'own fields left out');
+	const options = mapper.fields.filter((f) => f.type === 'options');
+	assert.ok(options.length && options.every((f) => Array.isArray(f.options)), 'options');
+
+	const [created] = await run({
+		resource: 'workItem',
+		operation: 'create',
+		type: TYPE,
+		title: `n8n custom fields ${Date.now()}`,
+		additionalFields: {},
+		customFields: { mappingMode: 'defineBelow', value: { dueDate: '2026-12-31T00:00:00' } },
+	});
+	try {
+		const fields = async () =>
+			(
+				await run({
+					resource: 'workItem',
+					operation: 'get',
+					workItemId: created.id,
+					output: 'selected',
+					fields: 'dueDate',
+				})
+			)[0];
+		assert.equal((await fields()).dueDate, '2026-12-31');
+		const update = await load('getCustomFields', { operation: 'update', workItemId: created.id });
+		assert.ok(update.fields.some((f) => f.id === 'dueDate'));
+		await run({
+			resource: 'workItem',
+			operation: 'update',
+			workItemId: created.id,
+			updateFields: {},
+			customFields: { mappingMode: 'defineBelow', value: { dueDate: '2027-01-15' } },
+		});
+		assert.equal((await fields()).dueDate, '2027-01-15');
+	} finally {
+		await run({ resource: 'workItem', operation: 'delete', workItemId: created.id });
+	}
 });

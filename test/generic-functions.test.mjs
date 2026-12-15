@@ -18,6 +18,7 @@ import {
 	waitForJob,
 	workItemIdIn,
 } from '../dist/nodes/Polarion/GenericFunctions.js';
+import { customValue } from '../dist/nodes/Polarion/customFields.js';
 import { documentOption } from '../dist/nodes/Polarion/documents.js';
 
 test('builds the REST address from what people type', () => {
@@ -376,4 +377,59 @@ test('work item search matches ID or title per word and escapes query syntax', (
 		workItemSearchQuery('a:(b)'),
 		'(id:a\\:\\(b\\)* OR id:A\\:\\(B\\)* OR title:a\\:\\(b\\)*)',
 	);
+});
+
+test('reads a file response with its name and type, and a failure as JSON', async () => {
+	const answer = (statusCode, body, headers) => ({
+		getCredentials: async () => ({ url: 'https://alm.example.com/polarion' }),
+		getNode: () => ({ name: 'Polarion' }),
+		helpers: { httpRequestWithAuthentication: async () => ({ statusCode, body, headers }) },
+	});
+	const bytes = new TextEncoder().encode('hi').buffer;
+	const file = await polarionRequest.call(
+		answer(200, bytes, {
+			'content-type': 'text/plain',
+			'content-disposition': "attachment; filename*=UTF-8''Pr%C3%BCfung%201.txt",
+		}),
+		'GET',
+		'/x/content',
+		{ binary: true },
+	);
+	assert.deepEqual(file, {
+		content: Buffer.from('hi'),
+		contentType: 'text/plain',
+		fileName: 'Prüfung 1.txt',
+	});
+	const plain = await polarionRequest.call(
+		answer(200, bytes, { 'content-disposition': 'attachment; filename="a b.txt"' }),
+		'GET',
+		'/x/content',
+		{ binary: true },
+	);
+	assert.equal(plain.fileName, 'a b.txt');
+	assert.equal(plain.contentType, 'application/octet-stream');
+	const failure = new TextEncoder().encode(
+		JSON.stringify({ errors: [{ status: '404', detail: 'Attachment not found' }] }),
+	).buffer;
+	await assert.rejects(
+		polarionRequest.call(answer(404, failure, {}), 'GET', '/x/content', { binary: true }),
+		(error) => error.httpCode === '404',
+	);
+});
+
+test('turns custom field values into the form Polarion expects', () => {
+	assert.deepEqual(customValue('text', 'a'), { type: 'text/plain', value: 'a' });
+	assert.deepEqual(customValue('text/html', '<b>a</b>'), { type: 'text/html', value: '<b>a</b>' });
+	assert.equal(customValue('boolean', 'true'), true);
+	assert.equal(customValue('boolean', false), false);
+	assert.equal(customValue('integer', '4.7'), 4);
+	assert.equal(customValue('float', 4.5), 4.5);
+	assert.equal(customValue('currency', '12.30'), 12.3);
+	assert.throws(() => customValue('integer', 'x'), /not a number/);
+	assert.throws(() => customValue('float', ''), /not a number/);
+	assert.equal(customValue('date', '2026-12-31T00:00:00'), '2026-12-31');
+	assert.equal(customValue('date-time', '2026-12-31T10:00:00Z'), '2026-12-31T10:00:00.000Z');
+	assert.throws(() => customValue('date-time', 'soon'), /not a date/);
+	assert.equal(customValue('duration', '1d 2h'), '1d 2h');
+	assert.equal(customValue('enumeration', 'done'), 'done');
 });

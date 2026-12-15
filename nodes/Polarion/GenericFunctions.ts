@@ -281,7 +281,10 @@ export async function polarionRequest(
 	options: {
 		qs?: IDataObject;
 		body?: IDataObject;
-		multipart?: { body: Buffer; contentType: string };
+		/** A body that is not JSON, such as multipart/form-data or a file */
+		raw?: { body: Buffer; contentType: string };
+		/** Read the response as file: the result is `{ content, contentType, fileName }` */
+		binary?: boolean;
 		/** First Polarion version with this endpoint, named in the message when Polarion does not know the address */
 		since?: string;
 		/** False for a request that must not run twice, such as a PATCH with a workflow action */
@@ -289,16 +292,17 @@ export async function polarionRequest(
 	} = {},
 ): Promise<IDataObject> {
 	const credentials = await this.getCredentials('polarionApi');
-	const { multipart } = options;
+	const { raw, binary } = options;
 	const request: IHttpRequestOptions = {
 		method,
 		url: `${restBaseUrl(credentials.url)}${path}`,
 		qs: options.qs,
-		body: multipart ? multipart.body : options.body,
-		headers: multipart
-			? { Accept: 'application/json', 'Content-Type': multipart.contentType }
-			: { Accept: 'application/json' },
-		json: !multipart,
+		body: raw ? raw.body : options.body,
+		headers: raw
+			? { Accept: 'application/json', 'Content-Type': raw.contentType }
+			: { Accept: binary ? '*/*' : 'application/json' },
+		json: !raw && !binary,
+		...(binary ? { encoding: 'arraybuffer' as const } : {}),
 		returnFullResponse: true,
 		ignoreHttpStatusErrors: true,
 		skipSslCertificateValidation: credentials.ignoreSslIssues === true,
@@ -306,7 +310,7 @@ export async function polarionRequest(
 	const retries =
 		options.retry !== false && (method === 'GET' || method === 'PATCH') ? RETRY_DELAYS_MS : [];
 	for (let attempt = 0; ; attempt++) {
-		let response: { statusCode: number; body: unknown };
+		let response: { statusCode: number; body: unknown; headers?: IDataObject };
 		try {
 			response = await this.helpers.httpRequestWithAuthentication.call(
 				this,
@@ -325,7 +329,18 @@ export async function polarionRequest(
 		}
 		const { statusCode } = response;
 		// Without `json`, the response comes as text
-		const body = multipart ? parseJson(response.body) : response.body;
+		if (binary && statusCode >= 200 && statusCode < 300) {
+			const headers = response.headers ?? {};
+			const name = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(
+				String(headers['content-disposition'] ?? ''),
+			);
+			return {
+				content: Buffer.from(response.body as ArrayBuffer),
+				contentType: String(headers['content-type'] ?? 'application/octet-stream'),
+				fileName: name ? decodeURIComponent(name[1]) : '',
+			};
+		}
+		const body = raw || binary ? parseJson(response.body) : response.body;
 		if (RETRY_STATUS.includes(statusCode) && attempt < retries.length) {
 			await sleep(retries[attempt]);
 			continue;
@@ -367,6 +382,7 @@ export const unknownAddress = (error: unknown) =>
 	isUnknownAddress(Number(error.httpCode), (error.errorResponse ?? {}) as JsonObject);
 
 function parseJson(body: unknown): unknown {
+	if (body instanceof ArrayBuffer) body = Buffer.from(body);
 	if (typeof body !== 'string' && !Buffer.isBuffer(body)) return body;
 	const text = body.toString();
 	try {

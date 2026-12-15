@@ -22,19 +22,22 @@ n8n must reach Polarion over the network. n8n Cloud cannot reach a Polarion in a
 | ---------------- | -------------------------------------------------------------------------------------------------------- |
 | Project          | Get, Get Many                                                                                            |
 | Work Item        | Get, Get Many (Polarion query), Create (also in a document), Update (fields and workflow action), Delete |
+| Attachment       | Get, Get Many, Download, Upload, Delete                                                                  |
 | Comment          | Create (also as reply), Get Many, Update (resolve or reopen)                                             |
 | Linked Work Item | Create (also as suspect), Get Many (from or to the work item), Delete                                    |
 | User             | Get, Get Many                                                                                            |
 | Document         | Get, Get Many, Create, Update, Import From Word                                                          |
 | Document Part    | Get, Get Many, Create (heading, text, work item), Move, Delete                                           |
+| Test Run         | Get, Get Many, Create (also from a template), Update, Delete, Import xUnit Results                       |
+| Test Record      | Add Result, Get Many, Update                                                                             |
 
 Delete removes the work item from Polarion for good. It returns `{"deleted": true, "id": "<project>/<work item>"}`.
 
 The node is usable as a tool of the n8n AI Agent node.
 
-The editor loads choices from Polarion: projects, work items, users, spaces, documents and parts as lists with search, and work item types, statuses, priorities, severities, assignees, link roles, workflow actions, comments, document types and document statuses as dropdowns. Each list also accepts an ID or an expression. The work item list finds work items whose ID or title starts with the words you type.
+The editor loads choices from Polarion: projects, work items, users, spaces, documents, parts and test runs as lists with search, and work item types, statuses, priorities, severities, assignees, link roles, workflow actions, comments, attachments, document types, document statuses, test run templates, test run statuses and test results as dropdowns. **Custom Fields** of Work Item Create and Update lists the fields of the work item type with their type and choices. Each list also accepts an ID or an expression. The work item list finds work items whose ID or title starts with the words you type.
 
-For an endpoint without an operation here, for example test runs, plans or attachments, use the **HTTP Request** node with the **Polarion API** credential. Give the full address, for example `GET https://polarion.example.com/polarion/rest/v1/projects/MyProject/testruns`. The [REST API reference](#resources) lists all endpoints.
+For an endpoint without an operation here, for example plans or test steps, use the **HTTP Request** node with the **Polarion API** credential. Give the full address, for example `GET https://polarion.example.com/polarion/rest/v1/projects/MyProject/plans`. The [REST API reference](#resources) lists all endpoints.
 
 **Polarion Trigger**
 
@@ -62,7 +65,7 @@ Polarion in a company network often has a certificate of an internal certificate
 
 ## Compatibility
 
-Tested with n8n 2.50. The tests used the first version of each Polarion release. The document operations were tested with Polarion 2304 and 2612. Updates of a release, such as 2512.2610, were not tested separately.
+Tested with n8n 2.50. The tests used the first version of each Polarion release. The document operations and attachments were tested with Polarion 2304 and 2612. Test runs, test records and custom fields were tested with Polarion 2612. Updates of a release, such as 2512.2610, were not tested separately.
 
 | Polarion                                       | Status                                                                           |
 | ---------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -83,7 +86,9 @@ Some operations need a newer Polarion. The node says so when Polarion does not k
 | ------------------------------------------------------ | ------------- |
 | The list of workflow actions                           | 2310 or later |
 | Work Item Get Many with the option Revision            | 2404 or later |
+| Test Run and Test Record                               | 2310 or later |
 | Linked Work Item Get Many, direction To This Work Item | 2512 or later |
+| The list of Custom Fields                              | 2512 or later |
 
 ### Queries
 
@@ -103,6 +108,22 @@ Sort Get Many with the option **Sort**, for example `-updated` for the latest ch
 ### Use with an AI agent
 
 The node is usable as a tool of the AI Agent node. Set **Output** to **Simplified (Plain Text)**: the agent then reads all fields, and texts such as the description arrive without HTML. Put a query example from the table above into the tool description, and let the agent fill **Query** with `$fromAI()`.
+
+### Custom fields
+
+**Custom Fields** of Work Item Create and Update lists the fields of the work item type: Polarion's own fields such as Due Date and the custom fields of the project. Add the fields you want to set. Numbers, dates, yes/no fields and choice lists get their own input; the node converts each value to the form Polarion expects. Update reads the type from the work item.
+
+The list needs Polarion 2512 or later. It leaves out fields with several values, structures and relationships. Set those in **Custom Attributes (JSON)** or **Relationships (JSON)**. A field that is set in two places fails.
+
+### Attachments
+
+**Upload** attaches the file of an input binary field to a work item. The file name of the binary field is used unless you set **File Name**. **Download** puts the file of an attachment into an output binary field. Attachment IDs look like `1-notes.txt`; the full ID `MyProject/WI-1/1-notes.txt` works too.
+
+### Test runs
+
+**Test Run → Create** makes a test run, optionally from a template of the project such as an xUnit template. **Import xUnit Results** reads a JUnit or xUnit XML file from an input binary field into a test run and waits until Polarion has finished (default up to 10 minutes). Polarion creates a test case for each test of the file that it does not know yet. Depending on the settings of the test run, it also creates a defect for each failed test.
+
+**Test Record → Add Result** records the result of a test case work item in a test run: passed, failed or blocked, with comment and duration. **Update** changes a recorded result. A test case that ran more than once in the same test run has one record per run; **Iteration** 0 is the first. Test run IDs can contain spaces. A test run type can require an e-signature for each result; Polarion then refuses results through the REST API.
 
 ### Documents
 

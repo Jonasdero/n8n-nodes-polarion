@@ -137,7 +137,7 @@ export async function documentOperation(item: Item, operation: string): Promise<
 			`/projects/${seg(project)}/spaces/${seg(space)}/documents/actions/importWordDocument`,
 			{
 				since: '2606',
-				multipart: multipartBody(
+				raw: multipartBody(
 					{
 						// Polarion reads this field as text, not as a JSON part
 						parameters: JSON.stringify({

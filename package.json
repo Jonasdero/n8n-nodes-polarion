@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-polarion",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "n8n nodes for Siemens Polarion ALM: read, create, update and delete work items, comments, links and documents through the Polarion REST API, and start workflows on changed work items",
   "license": "MIT",
   "homepage": "https://github.com/Jonasdero/n8n-nodes-polarion#readme",
