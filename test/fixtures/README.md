@@ -13,7 +13,7 @@ schemas and descriptions are removed.
 
 Update the extract when a node uses an endpoint, a method or a query parameter that the extract does not have.
 
-1. Get the full OpenAPI description from a Polarion test server at `/polarion/rest/v1/definition`, or from the public [Polarion REST API reference](https://developer.siemens.com/polarion/rest-api-spec.html).
+1. Get the full OpenAPI description of the Polarion REST API, which Siemens publishes under the Apache License 2.0. A Polarion test server serves it at `/polarion/rest/v1/definition`; the public [Polarion REST API reference](https://developer.siemens.com/polarion/rest-api-spec.html) has it too. Take only this file from a test server. Nothing else from a test server goes into the repository.
 2. Copy only the new paths, methods and parameter names into `openapi.json`. Remove bodies, schemas and descriptions, as in the existing entries.
 3. Copy only what the public reference also has. A server can add its own extensions.
 4. If the source is a newer Polarion release, check that the existing entries are also in that release. Then change the release in the first paragraph of this file.

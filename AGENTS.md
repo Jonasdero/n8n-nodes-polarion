@@ -16,11 +16,10 @@ as `<merge-commit-sha>`.
   npm ci --ignore-scripts
   npm run lint
   npm run build && npm test
-  git diff -z --name-only --diff-filter=d origin/main...HEAD | xargs -0 npx prettier --check --ignore-unknown
+  npx prettier --check .
   ```
-  The last command checks the files that your commits change. Commit first.
-- CI also checks that `package.json` has no runtime `dependencies` and runs
-  the n8n package scan. See [docs/github-actions.md](docs/github-actions.md).
+- CI also runs `npm audit signatures`, checks that `package.json` has no
+  runtime `dependencies`, and runs the n8n package scan. See [docs/github-actions.md](docs/github-actions.md).
 - Change the TypeScript sources. Never edit `dist/`.
 - Do not discard changes that you did not make. Do not rewrite pushed
   history or force-push without a request of the maintainer.
@@ -43,6 +42,10 @@ as `<merge-commit-sha>`.
   description, the public n8n documentation and tests on a test server.
   Name no employer, customer or private system in the repository, a commit,
   a pull request, a screenshot or an exported workflow.
+- **Personal data:** put no personal data into the repository, a commit, a
+  pull request or a text on npm. Examples: email addresses, home paths such
+  as `/Users/<name>`, real names of other people. Commit with your GitHub
+  no-reply email address (`git config user.email`).
 - **Tests:** a change of behaviour or a bug fix comes with a test. Details:
   [docs/testing.md](docs/testing.md).
 - **Node rules:** see the sections "In this repository" in
@@ -76,8 +79,8 @@ actions need a request of the maintainer:
 
 - Name each check that ran, its result, and each check that did not run.
 - The automated tests run without n8n. They do not prove the behaviour in
-  the n8n editor. Say whether you checked the change in a real n8n, and which n8n version
-  ([docs/testing.md](docs/testing.md#check-in-n8n)).
+  the n8n editor. Say whether you checked the change in a real n8n, and
+  which n8n version ([docs/testing.md](docs/testing.md#check-in-n8n)).
 
 ## Overview
 

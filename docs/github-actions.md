@@ -4,7 +4,7 @@ This repository uses GitHub Actions to check each change and to publish the pack
 
 | File                                                                | Runs on                                | Does                                                                           |
 | ------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)           | each pull request, each push to `main` | lint, build and tests                                                          |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)           | each pull request, each push to `main` | signatures, format, lint, build and tests                                      |
 | [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) | a pushed version tag such as `0.2.0`   | checks the tag and the dependency signatures, runs the tests, publishes to npm |
 | [`.github/dependabot.yml`](../.github/dependabot.yml)               | a schedule                             | opens pull requests for new versions of dependencies and actions               |
 
@@ -13,6 +13,8 @@ This repository uses GitHub Actions to check each change and to publish the pack
 | Step                           | Why                                                                                                                                                                                                                                                                                                   |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm ci --ignore-scripts`      | Installs the exact versions from `package-lock.json`. Install scripts of dependencies do not run, so a compromised package cannot run code during the install.                                                                                                                                        |
+| `npm audit signatures`         | Checks that each installed package has a valid registry signature, and checks the provenance attestations that packages have. The publish workflow runs it again.                                                                                                                                     |
+| `npx prettier --check .`       | Checks the format of all files. `.prettierignore` excludes `package.json` and `package-lock.json`, which npm writes, and `.agents/`, which follows the n8n template.                                                                                                                                  |
 | `npm run lint`                 | The rules of `@n8n/node-cli` for community nodes.                                                                                                                                                                                                                                                     |
 | Check for runtime dependencies | n8n verifies only community nodes without `dependencies` in `package.json`. The step fails when someone adds one.                                                                                                                                                                                     |
 | `npm run build`                | Compiles TypeScript to `dist/`, which is the only folder in the package.                                                                                                                                                                                                                              |
@@ -52,7 +54,7 @@ Details: [npm trusted publishers](https://docs.npmjs.com/trusted-publishers).
 
 The repository is trunk-based. Each change goes in a pull request to `main`. There is no `dev` branch. Only a version tag makes a new version on npm. Tag a release when several changes on `main` are ready together, not after each pull request.
 
-Only the maintainer runs these steps.
+An agent can prepare the pull request of step 1 when the maintainer asks for it. The maintainer merges it, and only the maintainer tags and publishes.
 
 1. In a pull request, set the new `version` in `package.json` and `package-lock.json` (`npm version 0.2.0 --no-git-tag-version`) and add a section for it to `CHANGELOG.md`. Merge it when CI is green.
 2. Find the SHA of the merge commit on `main`. Check that its CI run is green (**Actions → CI**). The publish workflow checks only that the tag is on `main`, not that CI passed.

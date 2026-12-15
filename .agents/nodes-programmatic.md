@@ -6,7 +6,6 @@ control over HTTP calls, loops, transformations, etc.
 Also read `.agents/nodes.md` for shared node anatomy and conventions.
 
 ## When to use
-
 - You need multiple dependent API calls per node execution.
 - You need complex transformations or branching logic.
 - The API doesn't map cleanly into simple "one request per item"
@@ -19,7 +18,6 @@ If you choose programmatic-style, briefly explain **why**
 declarative-style won't work for this particular node.
 
 ## Canonical execute pattern
-
 ```typescript
 async execute(
   this: IExecuteFunctions,
@@ -68,7 +66,6 @@ async execute(
 ```
 
 ## Guidelines
-
 - Always get input items via `this.getInputData()`
 - Pass the correct item index as the second argument to
   `getNodeParameter`

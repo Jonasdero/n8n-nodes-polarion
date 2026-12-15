@@ -210,24 +210,7 @@ The node retries reads and updates twice when Polarion is busy (HTTP 429, 502, 5
 
 ## Development
 
-Needs Node.js 24.
-
-```sh
-npm ci --ignore-scripts
-npm run lint
-npm run build && npm test
-npm run dev   # starts n8n on http://localhost:5678 with this node
-```
-
-The tests run without n8n and without Polarion. `test/contract.test.mjs` checks each request of the nodes against the API description of Polarion in `test/fixtures/openapi.json`.
-
-The integration test creates, changes and deletes work items and creates test documents on a real Polarion. Polarion cannot delete documents through the REST API, so the documents stay. Use a test server only:
-
-```sh
-npm run build
-POLARION_URL=http://localhost:8080 POLARION_TOKEN=... POLARION_PROJECT=MyProject \
-  POLARION_VERSION=2612 npm run test:integration
-```
+[AGENTS.md](AGENTS.md#way-of-working) has the setup and the checks before each pull request. They apply to people and to AI coding agents. [Testing](docs/testing.md) explains the tests, the integration test on a Polarion test server, and the check in n8n.
 
 The nodes are programmatic, with declarative parameters. The JSON:API request bodies, the composite work item IDs, the retry rules, paging with a stop condition for the trigger, and the failure messages need code.
 

@@ -1,6 +1,6 @@
 # Testing
 
-This page tells which tests exist, what they prove, and how to run them. The commands are also in the [README](../README.md#development).
+This page tells which tests exist, what they prove, and how to run them.
 
 ## Test layers
 
