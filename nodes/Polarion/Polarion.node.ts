@@ -43,6 +43,12 @@ import {
 	linkOperation,
 	userOperation,
 } from './related';
+import {
+	approvalOperation,
+	hyperlinkOperation,
+	planOperation,
+	testStepOperation,
+} from './planning';
 import { testRecordOperation, testRunOperation } from './testing';
 
 /** JSON:API type of the resources each Get reads, for the `fields[...]` parameter */
@@ -57,10 +63,19 @@ const FIELDS_TYPE: Record<string, string> = {
 	attachment: 'workitem_attachments',
 	testRun: 'testruns',
 	testRecord: 'testrecords',
+	approval: 'workitem_approvals',
+	plan: 'plans',
 };
 
 /** Resources whose basic fields lack what people need, such as the text of a part or comment */
-const ALL_FIELDS = ['documentPart', 'comment', 'linkedWorkItem', 'attachment', 'testRecord'];
+const ALL_FIELDS = [
+	'documentPart',
+	'comment',
+	'linkedWorkItem',
+	'attachment',
+	'testRecord',
+	'approval',
+];
 
 /** Entries of a search list whose name or value contains the filter */
 const matching = (entries: INodeListSearchItems[], filter?: string): INodeListSearchResult => {
@@ -74,6 +89,27 @@ const matching = (entries: INodeListSearchItems[], filter?: string): INodeListSe
 
 const current = (context: ILoadOptionsFunctions, name: string) =>
 	String(context.getCurrentNodeParameter(name, { extractValue: true }) ?? '').trim();
+
+/** REST path and JSON:API type prefix of the work item or test run of comments and attachments; empty when not set */
+function parentPath(context: ILoadOptionsFunctions): { path: string; prefix: string } | undefined {
+	const project = current(context, 'project');
+	if (!project) return undefined;
+	if (current(context, 'parent') === 'testRun') {
+		const input = current(context, 'testRunId');
+		const run = input.startsWith(`${project}/`) ? input.slice(project.length + 1) : input;
+		// A test run of another project fails when the node runs; the list stays empty
+		return run && !run.includes('/')
+			? { path: `/projects/${seg(project)}/testruns/${seg(run)}`, prefix: 'testrun' }
+			: undefined;
+	}
+	const workItem = current(context, 'workItemId');
+	return workItem
+		? {
+				path: `/projects/${seg(project)}/workitems/${seg(workItemIdIn(project, workItem))}`,
+				prefix: 'workitem',
+			}
+		: undefined;
+}
 
 /** Text of a document part for a search list: heading text, work item ID or the start of the text */
 function partLabel(part: IDataObject): string {
@@ -112,7 +148,7 @@ export class Polarion implements INodeType {
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description:
-			'Read, create, update and delete work items, comments, links, attachments, documents, test runs and users in Siemens Polarion ALM',
+			'Read, create, update and delete work items, comments, links, attachments, approvals, documents, plans, test runs, test steps and users in Siemens Polarion ALM',
 		defaults: { name: 'Polarion' },
 		usableAsTool: true,
 		inputs: [NodeConnectionTypes.Main],
@@ -197,6 +233,30 @@ export class Polarion implements INodeType {
 						const id = lastSegment(r.id);
 						const title = (r.attributes as IDataObject)?.title as string | undefined;
 						return { name: title && title !== id ? `${id} – ${title}` : id, value: r.id as string };
+					}),
+				};
+			},
+			async searchPlans(
+				this: ILoadOptionsFunctions,
+				filter?: string,
+			): Promise<INodeListSearchResult> {
+				const project = current(this, 'project');
+				if (!project) return { results: [] };
+				const query = workItemSearchQuery(filter ?? '', 'name');
+				// shortcut: the 50 most recently updated matches only; type more of the ID or name to narrow
+				const plans = await polarionList.call(
+					this,
+					`/projects/${seg(project)}/plans`,
+					{ ...(query ? { query } : {}), 'fields[plans]': 'name', sort: '-updated' },
+					50,
+					undefined,
+					'2310',
+				);
+				return {
+					results: plans.map((p) => {
+						const id = lastSegment(p.id);
+						const name = (p.attributes as IDataObject)?.name as string | undefined;
+						return { name: name && name !== id ? `${id} – ${name}` : id, value: p.id as string };
 					}),
 				};
 			},
@@ -348,13 +408,12 @@ export class Polarion implements INodeType {
 					}));
 			},
 			async getComments(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
-				const project = current(this, 'project');
-				const workItem = current(this, 'workItemId');
-				if (!project || !workItem) return [];
+				const parent = parentPath(this);
+				if (!parent) return [];
 				const comments = await polarionList.call(
 					this,
-					`/projects/${seg(project)}/workitems/${seg(workItemIdIn(project, workItem))}/comments`,
-					{ 'fields[workitem_comments]': 'title,text,resolved' },
+					`${parent.path}/comments`,
+					{ [`fields[${parent.prefix}_comments]`]: 'title,text,resolved' },
 					1000,
 				);
 				return comments.map((c) => {
@@ -400,13 +459,12 @@ export class Polarion implements INodeType {
 				);
 			},
 			async getAttachments(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
-				const project = current(this, 'project');
-				const workItem = current(this, 'workItemId');
-				if (!project || !workItem) return [];
+				const parent = parentPath(this);
+				if (!parent) return [];
 				const attachments = await polarionList.call(
 					this,
-					`/projects/${seg(project)}/workitems/${seg(workItemIdIn(project, workItem))}/attachments`,
-					{ 'fields[workitem_attachments]': 'fileName,title' },
+					`${parent.path}/attachments`,
+					{ [`fields[${parent.prefix}_attachments]`]: 'fileName,title' },
 					1000,
 				);
 				return attachments.map((a) => {
@@ -435,6 +493,27 @@ export class Polarion implements INodeType {
 						value: t.id as string,
 					}))
 					.sort((a, b) => a.name.localeCompare(b.name));
+			},
+			async getPlanTemplates(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				const project = current(this, 'project');
+				if (!project) return [];
+				const templates = await polarionList.call(
+					this,
+					`/projects/${seg(project)}/plans`,
+					{ templates: true, 'fields[plans]': 'name' },
+					1000,
+					undefined,
+					'2310',
+				);
+				return templates
+					.map((t) => ({
+						name: ((t.attributes as IDataObject)?.name as string) || lastSegment(t.id),
+						value: t.id as string,
+					}))
+					.sort((a, b) => a.name.localeCompare(b.name));
+			},
+			async getHyperlinkRoles(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				return await enumerationOptions.call(this, current(this, 'project'), '~/hyperlink-role/~');
 			},
 			async getTestRunStatuses(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 				return await enumerationOptions.call(
@@ -508,7 +587,11 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 
 	const output = () => this.getNodeParameter('output', i, 'simplified') as string;
 	const fieldsQs = (): IDataObject => {
-		const type = FIELDS_TYPE[resource];
+		const type =
+			(resource === 'attachment' || resource === 'comment') &&
+			this.getNodeParameter('parent', i, 'workItem') === 'testRun'
+				? FIELDS_TYPE[resource].replace('workitem_', 'testrun_')
+				: FIELDS_TYPE[resource];
 		if (output() === 'raw' || output() === 'text') return { [`fields[${type}]`]: '@all' };
 		if (output() === 'selected') {
 			return {
@@ -699,6 +782,10 @@ async function run(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
 	if (resource === 'comment') return await commentOperation(item, operation);
 	if (resource === 'linkedWorkItem') return await linkOperation(item, operation);
 	if (resource === 'user') return await userOperation(item, operation);
+	if (resource === 'approval') return await approvalOperation(item, operation);
+	if (resource === 'testStep') return await testStepOperation(item, operation);
+	if (resource === 'plan') return await planOperation(item, operation);
+	if (resource === 'hyperlink') return await hyperlinkOperation(item, operation);
 
 	throw new NodeOperationError(
 		this.getNode(),

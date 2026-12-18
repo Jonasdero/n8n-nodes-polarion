@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-	MAX_SEEN,
 	newChanges,
 	pollQuery,
 	PolarionTrigger,
@@ -86,15 +85,12 @@ test('emits items with the same updated time', () => {
 	);
 });
 
-test('remembers a bounded number of changes', () => {
-	const items = Array.from({ length: MAX_SEEN + 10 }, (_, i) =>
-		item(`P/WI-${i}`, '2026-12-15T14:00:00Z'),
-	);
+test('remembers every change inside the window, also more than 10000', () => {
+	const items = Array.from({ length: 10_010 }, (_, i) => item(`P/WI-${i}`, '2026-12-15T14:00:00Z'));
 	const from = new Date('2026-12-15T13:00:00Z');
-	const { emit, seen } = newChanges(items, [], from, from);
-	assert.equal(emit.length, MAX_SEEN + 10);
-	assert.equal(seen.length, MAX_SEEN);
-	assert.equal(seen.at(-1), `P/WI-${MAX_SEEN + 9}|2026-12-15T14:00:00Z`);
+	const first = newChanges(items, [], from, from);
+	assert.equal(first.emit.length, 10_010);
+	assert.equal(newChanges(items, first.seen, from, from).emit.length, 0);
 });
 
 test('does not emit changes from before the first poll', async () => {
@@ -119,4 +115,204 @@ test('does not emit changes from before the first poll', async () => {
 	assert.equal(await trigger.poll.call(context), null);
 	// The change is inside the overlap of the second poll, but older than the first poll
 	assert.equal(await trigger.poll.call(context), null);
+});
+
+/**
+ * Trigger context with a Polarion double that pages a list, newest first, with `meta.totalCount`.
+ * `afterRead(page)` runs after each page read, as a change by someone else.
+ */
+function pagedServer(list, afterRead) {
+	const staticData = {
+		start: new Date(Date.now() - DAY).toISOString(),
+		checkpoint: new Date(Date.now() - 60_000).toISOString(),
+		seen: [],
+	};
+	return {
+		list,
+		staticData,
+		getWorkflowStaticData: () => staticData,
+		getNodeParameter: (name, fallback) =>
+			({ project: 'P', simplify: false, options: {} })[name] ?? fallback,
+		getMode: () => 'trigger',
+		getNode: () => ({ name: 'Polarion Trigger' }),
+		getCredentials: async () => ({ url: 'https://alm.example.com', accessToken: 't' }),
+		helpers: {
+			httpRequestWithAuthentication: async (_name, options) => {
+				const size = options.qs['page[size]'];
+				const number = options.qs['page[number]'];
+				// The tests keep `list` newest first
+				const data = list.slice((number - 1) * size, number * size);
+				const more = number * size < list.length;
+				const body = structuredClone({
+					data,
+					meta: { totalCount: list.length },
+					links: more ? { next: 'next' } : {},
+				});
+				afterRead?.(number);
+				return { statusCode: 200, body };
+			},
+			returnJsonArray: (items) => items.map((json) => ({ json })),
+		},
+	};
+}
+
+const DAY = 86_400_000;
+
+async function pollAll(trigger, ctx, polls) {
+	const emitted = [];
+	for (let i = 0; i < polls; i++) {
+		const result = await trigger.poll.call(ctx);
+		if (result) emitted.push(...result[0].map((r) => r.json.id));
+		// n8n stores static data as JSON between polls
+		const stored = JSON.parse(JSON.stringify(ctx.staticData));
+		for (const key of Object.keys(ctx.staticData)) delete ctx.staticData[key];
+		Object.assign(ctx.staticData, stored);
+	}
+	return emitted;
+}
+
+test('does not miss a change when an item on a read page is deleted during the poll', async () => {
+	const now = Date.now();
+	const list = Array.from({ length: 150 }, (_, i) =>
+		item(`P/WI-${i}`, new Date(now - 90_000 - i * 1000).toISOString()),
+	);
+	const ctx = pagedServer(list, (page) => {
+		// Someone deletes the newest item after the first page: every item moves up one place
+		if (page === 1 && list[0].id === 'P/WI-0') list.shift();
+	});
+	const emitted = await pollAll(new PolarionTrigger(), ctx, 1);
+	assert.ok(emitted.includes('P/WI-100'), 'the item that moved to page 1 is emitted');
+	assert.equal(new Set(emitted).size, 150);
+});
+
+test('reads a backlog of more than 100000 changes over several polls', async () => {
+	const now = Date.now();
+	const list = Array.from({ length: 100_100 }, (_, i) =>
+		item(`P/WI-${i}`, new Date(now - 90_000 - i).toISOString()),
+	);
+	const ctx = pagedServer(list);
+	const trigger = new PolarionTrigger();
+	const emitted = await pollAll(trigger, ctx, 3);
+	// A change during the backlog comes after the backlog
+	list.unshift(item('P/WI-new', new Date().toISOString()));
+	emitted.push(...(await pollAll(trigger, ctx, 15)));
+	assert.equal(emitted.length, 100_101);
+	assert.equal(new Set(emitted).size, 100_101);
+});
+
+test('starts a backlog again when the query changes', async () => {
+	const now = Date.now();
+	const list = Array.from({ length: 10_050 }, (_, i) =>
+		// Older than the overlap of the next window: only the backlog reads them
+		item(`P/WI-${i}`, new Date(now - 320_000 - i).toISOString()),
+	);
+	const ctx = pagedServer(list);
+	const trigger = new PolarionTrigger();
+	const first = await pollAll(trigger, ctx, 1);
+	assert.equal(ctx.staticData.backlog.page, 101);
+	// The new query drops 50 new items and adds 50 old ones: the same number, but page 101 holds other items
+	const parameters = { project: 'P', simplify: false, options: { query: 'type:task' } };
+	ctx.getNodeParameter = (name, fallback) => parameters[name] ?? fallback;
+	list.splice(0, 50);
+	list.push(
+		...Array.from({ length: 50 }, (_, i) =>
+			item(`P/OLD-${i}`, new Date(now - 330_000 - i).toISOString()),
+		),
+	);
+	const rest = await pollAll(trigger, ctx, 2);
+	// The new list is read from its start: a change can come twice, but none is missed
+	assert.ok(rest.includes('P/WI-10000'));
+	assert.ok(rest.includes('P/WI-10049'));
+});
+
+test('reads on when the item count of Polarion goes up and down', async () => {
+	const now = Date.now();
+	const list = Array.from({ length: 500 }, (_, i) =>
+		item(`P/WI-${i}`, new Date(now - 90_000 - i * 100).toISOString()),
+	);
+	const ctx = pagedServer(list);
+	// Two server nodes with a different count: every second answer has one item less
+	const request = ctx.helpers.httpRequestWithAuthentication;
+	let n = 0;
+	ctx.helpers.httpRequestWithAuthentication = async (...args) => {
+		const answer = await request(...args);
+		if (n++ % 2) answer.body.meta.totalCount -= 1;
+		return answer;
+	};
+	const emitted = await pollAll(new PolarionTrigger(), ctx, 1);
+	assert.equal(new Set(emitted).size, 500);
+});
+
+test('does not stop when exactly one page of new changes comes on top between two reads', async () => {
+	const now = Date.now();
+	const list = Array.from({ length: 300 }, (_, i) =>
+		item(`P/WI-${i}`, new Date(now - 90_000 - i * 100).toISOString()),
+	);
+	const ctx = pagedServer(list, (page) => {
+		if (page === 1 && list[0].id === 'P/WI-0')
+			list.unshift(
+				...Array.from({ length: 100 }, (_, i) =>
+					item(`P/NEW-${i}`, new Date(now + 1000).toISOString()),
+				),
+			);
+	});
+	const emitted = await pollAll(new PolarionTrigger(), ctx, 1);
+	assert.equal(new Set(emitted).size, 300);
+});
+
+test('finishes a backlog while many new changes come on top', async () => {
+	const now = Date.now();
+	const list = Array.from({ length: 20_000 }, (_, i) =>
+		item(`P/WI-${i}`, new Date(now - 90_000 - i).toISOString()),
+	);
+	const ctx = pagedServer(list);
+	const trigger = new PolarionTrigger();
+	const emitted = [];
+	for (let poll = 0; poll < 6; poll++) {
+		emitted.push(...(await pollAll(trigger, ctx, 1)));
+		// 10,000 new changes between two polls
+		list.unshift(
+			...Array.from({ length: 10_000 }, (_, i) =>
+				item(`P/NEW-${poll}-${i}`, new Date(Date.now() + 1000).toISOString()),
+			),
+		);
+	}
+	assert.ok(emitted.includes('P/WI-19999'), 'the backlog ends');
+});
+
+test('does not skip unread items when older items come at the end of the list', async () => {
+	const now = Date.now();
+	const list = Array.from({ length: 300 }, (_, i) =>
+		item(`P/WI-${i}`, new Date(now - 90_000 - i * 100).toISOString()),
+	);
+	const ctx = pagedServer(list, (page) => {
+		// For example another server node with a larger index: 200 older items at the end
+		if (page === 1 && list.length === 300)
+			list.push(
+				...Array.from({ length: 200 }, (_, i) =>
+					item(`P/LATE-${i}`, new Date(now - 200_000 - i).toISOString()),
+				),
+			);
+	});
+	const emitted = await pollAll(new PolarionTrigger(), ctx, 1);
+	assert.equal(new Set(emitted).size, 500);
+});
+
+test('does not miss a change after many deletes during one poll', async () => {
+	const now = Date.now();
+	// Older than the overlap of the next window: a missed change does not come again
+	const list = Array.from({ length: 2000 }, (_, i) =>
+		item(`P/WI-${i}`, new Date(now - 320_000 - i * 10).toISOString()),
+	);
+	const original = list.map((i) => i.id);
+	let deletes = 0;
+	const ctx = pagedServer(list, (page) => {
+		// Someone deletes the newest item after each of the first 15 reads of page 2
+		if (page === 2 && deletes++ < 15) list.shift();
+	});
+	const emitted = new Set(await pollAll(new PolarionTrigger(), ctx, 3));
+	assert.deepEqual(
+		original.slice(15).filter((id) => !emitted.has(id)),
+		[],
+	);
 });

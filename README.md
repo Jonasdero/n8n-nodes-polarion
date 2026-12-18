@@ -22,26 +22,30 @@ n8n must reach Polarion over the network. n8n Cloud cannot reach a Polarion in a
 | ---------------- | -------------------------------------------------------------------------------------------------------- |
 | Project          | Get, Get Many                                                                                            |
 | Work Item        | Get, Get Many (Polarion query), Create (also in a document), Update (fields and workflow action), Delete |
-| Attachment       | Get, Get Many, Download, Upload, Delete                                                                  |
-| Comment          | Create (also as reply), Get Many, Update (resolve or reopen)                                             |
+| Approval         | Add Approver, Get Many, Set Decision (approve or disapprove), Remove Approver                            |
+| Attachment       | Get, Get Many, Download, Upload, Delete (of a work item or a test run)                                   |
+| Comment          | Create (also as reply), Get Many, Update (resolve or reopen) (of a work item or a test run)              |
+| Hyperlink        | Add, Get Many, Remove                                                                                    |
 | Linked Work Item | Create (also as suspect), Get Many (from or to the work item), Delete                                    |
+| Plan             | Get, Get Many, Create (also from a template), Update, Delete, Add Work Items, Remove Work Items          |
 | User             | Get, Get Many                                                                                            |
 | Document         | Get, Get Many, Create, Update, Import From Word                                                          |
 | Document Part    | Get, Get Many, Create (heading, text, work item), Move, Delete                                           |
 | Test Run         | Get, Get Many, Create (also from a template), Update, Delete, Import xUnit Results                       |
 | Test Record      | Add Result, Get Many, Update                                                                             |
+| Test Step        | Add, Get Many, Update, Delete                                                                            |
 
 Delete removes the work item from Polarion for good. It returns `{"deleted": true, "id": "<project>/<work item>"}`.
 
 The node is usable as a tool of the n8n AI Agent node.
 
-The editor loads choices from Polarion: projects, work items, users, spaces, documents, parts and test runs as lists with search, and work item types, statuses, priorities, severities, assignees, link roles, workflow actions, comments, attachments, document types, document statuses, test run templates, test run statuses and test results as dropdowns. **Custom Fields** of Work Item Create and Update lists the fields of the work item type with their type and choices. Each list also accepts an ID or an expression. The work item list finds work items whose ID or title starts with the words you type.
+The editor loads choices from Polarion: projects, work items, users, spaces, documents, parts, test runs and plans as lists with search, and work item types, statuses, priorities, severities, assignees, link roles, workflow actions, comments, attachments, document types, document statuses, test run templates, test run statuses, test results, plan templates and hyperlink roles as dropdowns. **Custom Fields** of Work Item Create and Update lists the fields of the work item type with their type and choices. Each list also accepts an ID or an expression. The work item list finds work items whose ID or title starts with the words you type.
 
-For an endpoint without an operation here, for example plans or test steps, use the **HTTP Request** node with the **Polarion API** credential. Give the full address, for example `GET https://polarion.example.com/polarion/rest/v1/projects/MyProject/plans`. The [REST API reference](#resources) lists all endpoints.
+For an endpoint without an operation here, for example work records, use the **HTTP Request** node with the **Polarion API** credential. Give the full address, for example `GET https://polarion.example.com/polarion/rest/v1/projects/MyProject/workitems/WI-1/workrecords`. The [REST API reference](#resources) lists all endpoints.
 
 **Polarion Trigger**
 
-Starts the workflow when a work item in a project is created or changed. Optional: only work items that match a Polarion query, for example `type:defect AND severity:critical`. See [Trigger limits](#trigger-limits).
+Starts the workflow when a work item or a test run in a project is created or changed. Optional: only items that match a Polarion query, for example `type:defect AND severity:critical` for work items or `status:failed` for test runs. Test runs need Polarion 2310 or later. See [Trigger limits](#trigger-limits).
 
 ## Credentials
 
@@ -65,7 +69,7 @@ Polarion in a company network often has a certificate of an internal certificate
 
 ## Compatibility
 
-Tested with n8n 2.50. The tests used the first version of each Polarion release. The document operations and attachments were tested with Polarion 2304 and 2612. Test runs, test records and custom fields were tested with Polarion 2612. Updates of a release, such as 2512.2610, were not tested separately.
+Tested with n8n 2.50. The tests used the first version of each Polarion release. The document operations and attachments were tested with Polarion 2304 and 2612. Test runs, test records, custom fields, approvals, test steps, plans, hyperlinks and the trigger for test runs were tested with Polarion 2612. Updates of a release, such as 2512.2610, were not tested separately.
 
 | Polarion                                       | Status                                                                           |
 | ---------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -87,6 +91,8 @@ Some operations need a newer Polarion. The node says so when Polarion does not k
 | The list of workflow actions                           | 2310 or later |
 | Work Item Get Many with the option Revision            | 2404 or later |
 | Test Run and Test Record                               | 2310 or later |
+| Approval, Test Step and Plan                           | 2310 or later |
+| Attachment and Comment of a test run                   | 2310 or later |
 | Linked Work Item Get Many, direction To This Work Item | 2512 or later |
 | The list of Custom Fields                              | 2512 or later |
 
@@ -124,6 +130,18 @@ The list needs Polarion 2512 or later. It leaves out fields with several values,
 **Test Run → Create** makes a test run, optionally from a template of the project such as an xUnit template. **Import xUnit Results** reads a JUnit or xUnit XML file from an input binary field into a test run and waits until Polarion has finished (default up to 10 minutes). Polarion creates a test case for each test of the file that it does not know yet. Depending on the settings of the test run, it also creates a defect for each failed test.
 
 **Test Record → Add Result** records the result of a test case work item in a test run: passed, failed or blocked, with comment and duration. **Update** changes a recorded result. A test case that ran more than once in the same test run has one record per run; **Iteration** 0 is the first. Test run IDs can contain spaces. A test run type can require an e-signature for each result; Polarion then refuses results through the REST API.
+
+### Approvals, test steps, plans and hyperlinks
+
+These operations need Polarion 2310 or later, except Hyperlink. The REST API of Polarion 2304 also has the hyperlinks of a work item, but Hyperlink was tested with Polarion 2612 only.
+
+**Approval → Add Approver** asks a user to approve a work item; the decision starts as waiting. **Set Decision** sets the decision of an approver: approved, disapproved or waiting. Polarion lets a user change only their own decision, unless the user has the permission to change the decisions of others.
+
+**Test Step** reads and writes the steps of a test case. Each step is one object; its keys are the column IDs of the test steps in the project, for example `{"step": "Open the page", "expectedResult": "The page shows"}`. **Get Many** returns one item per step with its **index**, starting at 1. **Add** appends steps at the end and returns the added steps. **Update** changes the columns that you name and keeps the other columns. **Delete** needs the step index; the steps after it move up by one. Polarion cannot lock a step, so Update reads the step again just before it writes. When the step changed in the meantime, for example because someone deleted a step above it, the item stops with a message and writes nothing. Only a change in the time of one request between that read and the write can still be lost.
+
+**Plan** reads and writes releases and iterations. **Create** takes the type of the plan from a template of the project. **Add Work Items** and **Remove Work Items** change which work items the plan contains. In **Update**, a field that you add and leave empty clears the value. Name and status cannot be empty.
+
+**Hyperlink** links a work item to a URL, for example an issue in another tool. **Add** returns the hyperlink, and does nothing when the work item already has the URL with this role. Polarion has no operation for one hyperlink: the node reads the list, changes it and writes it back. Polarion cannot lock this data, so the node reads it again just before it writes and starts over when someone else changed it in the meantime. Only a change in the time of one request between that read and the write can still be lost. When the data keeps changing, the item stops with a message after three tries.
 
 ### Documents
 
@@ -198,12 +216,17 @@ The trigger polls. It is best effort:
 - Polarion indexes changes with a short delay. A change can start the workflow one poll later.
 - A work item changed several times between two polls starts the workflow once, with its latest state.
 - Deleted work items do not start the workflow.
-- The trigger remembers up to 10,000 changes. When more work items change within the overlap, for example in a bulk change, some of them can start the workflow more than once.
-- Polarion sends the list in pages. When a work item stops matching your query while the trigger reads the pages, another matching work item can move to a page the trigger has already read. The trigger then misses that change.
+- The trigger remembers each change inside the overlap, also in a bulk change. In a very large bulk change this makes the saved state of the workflow larger for the length of the overlap.
+- Polarion sends the list in pages. When work items are deleted or stop matching your query while the trigger reads the pages, the other work items move up. The trigger sees this in the number of items that Polarion sends with each page (`meta.totalCount`) and reads the pages again from where the moved items are now. When the number grows, the trigger takes the new items as new changes on top of the list and skips forward. Items with the same Updated time keep their order between two page requests only if Polarion sorts them the same way each time.
+- One poll reads up to 10,000 changes. After 30 seconds it starts no new page request. A larger backlog, for example after a bulk change or a long stop of the workflow, continues in the next polls. Each poll emits its part, the newest part first, oldest first inside the part. When you change the project, **Watch** or the query during a backlog, the trigger reads the backlog again from its start, and a change can start the workflow twice.
 - The clocks of n8n and Polarion must be correct. A difference larger than the overlap can lose changes.
 - **Fetch Test Event** in the editor returns up to five recently changed work items.
 
 ### Example workflows
+
+[examples/failed-test-runs-to-github-and-slack.json](examples/failed-test-runs-to-github-and-slack.json) is a complete workflow to import into n8n: **Polarion Trigger** (Watch: Test Runs, query `status:failed`) → **Test Record → Get Many** → **Filter** (result `failed`) → **Remove Duplicates** (test cases of this test run reported before) → **GitHub** issue for each failed test case → **Hyperlink → Add** with the issue URL on the test case → **Slack** summary. Sticky notes in the workflow describe the setup.
+
+More ideas:
 
 - **Ticket to requirement:** a trigger of a ticket system or a form → Polarion **Work Item → Create** with type, title and description, and the ticket number in **Custom Attributes (JSON)** → **Comment → Create** with the address of the ticket.
 - **Weekly report:** **Schedule Trigger** → Polarion **Work Item → Get Many** with the query `type:defect AND NOT status:closed` and **Output → Selected Fields** `title,status,severity` → a spreadsheet or an email.

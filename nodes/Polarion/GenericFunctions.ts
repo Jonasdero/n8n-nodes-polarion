@@ -153,8 +153,8 @@ export const luceneTerm = (word: string) => word.replace(/[+\-&|!(){}[\]^"~*?:\\
 export const workItemIdQuery = (word: string) =>
 	[...new Set([word, word.toUpperCase()])].map((w) => `id:${luceneTerm(w)}`).join(' OR ');
 
-/** Polarion query that finds work items whose ID or title starts with each word of the filter */
-export function workItemSearchQuery(filter: string): string {
+/** Polarion query that finds items whose ID or title (plans: name) starts with each word of the filter */
+export function workItemSearchQuery(filter: string, textField = 'title'): string {
 	return filter
 		.trim()
 		.split(/\s+/)
@@ -162,7 +162,7 @@ export function workItemSearchQuery(filter: string): string {
 		.map((word) => {
 			// IDs are case-sensitive and usually upper case; titles are not case-sensitive
 			const ids = [...new Set([word, word.toUpperCase()])].map((w) => `id:${luceneTerm(w)}*`);
-			return `(${[...ids, `title:${luceneTerm(word)}*`].join(' OR ')})`;
+			return `(${[...ids, `${textField}:${luceneTerm(word)}*`].join(' OR ')})`;
 		})
 		.join(' AND ');
 }
@@ -509,7 +509,7 @@ export async function enumerationOptions(
 }
 
 /** A JSON parameter as object; a string from an expression is parsed */
-function jsonObject(value: unknown, name: string): IDataObject {
+export function jsonObject(value: unknown, name: string): IDataObject {
 	const parsed = typeof value === 'string' ? (value.trim() ? JSON.parse(value) : {}) : value;
 	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
 		throw new Error(`${name} must be a JSON object`);

@@ -667,6 +667,15 @@ test(
 			additionalFields: {},
 		});
 		const runIds = [];
+		const trigger = new PolarionTrigger();
+		const staticData = {};
+		const poll = async () =>
+			(
+				await trigger.poll.call(
+					context({ project, simplify: true, watch: 'testRun', options: {} }, { staticData }),
+				)
+			)?.[0] ?? [];
+		assert.deepEqual(await poll(), [], 'first poll only sets the checkpoint');
 		try {
 			const templates = await load('getTestRunTemplates');
 			const xUnit = templates.find((t) => /xunit/i.test(t.value));
@@ -716,6 +725,72 @@ test(
 				testRunUpdateFields: { status: 'inProgress' },
 			});
 			assert.equal(updated.status, 'inProgress');
+
+			// Comments and attachments of the test run
+			const [comment] = await run({
+				resource: 'comment',
+				operation: 'create',
+				parent: 'testRun',
+				testRunId,
+				text: '<p>Run comment</p>',
+				commentTitle: '',
+			});
+			assert.match(comment.id, new RegExp(`^${POLARION_PROJECT}/n8n run ${stamp}/`));
+			const [resolved] = await run({
+				resource: 'comment',
+				operation: 'update',
+				parent: 'testRun',
+				testRunId,
+				commentId: comment.id,
+				resolved: true,
+			});
+			assert.equal(resolved.resolved, true);
+			const log = { fileName: 'build.log', mimeType: 'text/plain', data: Buffer.from('ok\n') };
+			const [uploaded] = await run(
+				{
+					resource: 'attachment',
+					operation: 'create',
+					parent: 'testRun',
+					testRunId,
+					binaryPropertyName: 'data',
+					attachmentOptions: {},
+				},
+				{ file: log },
+			);
+			assert.equal(uploaded.fileName, 'build.log');
+			const options = await load('getAttachments', { parent: 'testRun', testRunId });
+			assert.deepEqual(
+				options.map((o) => o.value),
+				[uploaded.id],
+			);
+			const [file] = await runItems({
+				resource: 'attachment',
+				operation: 'download',
+				parent: 'testRun',
+				testRunId,
+				attachmentId: uploaded.id,
+				binaryPropertyName: 'data',
+			});
+			assert.equal(Buffer.from(file.binary.data.data).toString(), 'ok\n');
+			await run({
+				resource: 'attachment',
+				operation: 'delete',
+				parent: 'testRun',
+				testRunId,
+				attachmentId: uploaded.id,
+			});
+
+			// The trigger sees the new test run once
+			let emitted = [];
+			for (
+				let attempt = 0;
+				attempt < 10 && !emitted.some((i) => i.json.id === created.id);
+				attempt++
+			) {
+				await new Promise((resolve) => setTimeout(resolve, 2000));
+				emitted = emitted.concat(await poll());
+			}
+			assert.equal(emitted.filter((i) => i.json.id === created.id).length, 1, 'run emitted once');
 
 			const found = (await load('searchTestRuns', {}, 'n8n')).results;
 			assert.ok(
@@ -820,3 +895,146 @@ test('custom fields of a work item type', { skip }, async () => {
 		await run({ resource: 'workItem', operation: 'delete', workItemId: created.id });
 	}
 });
+
+test(
+	'approvals, test steps, hyperlinks and plans',
+	{ skip: skip || (VERSION < 2310 && 'needs 2310') },
+	async () => {
+		const stamp = Date.now();
+		const [workItem] = await run({
+			resource: 'workItem',
+			operation: 'create',
+			type: process.env.POLARION_TEST_CASE_TYPE || 'testcase',
+			title: `n8n planning ${stamp}`,
+			additionalFields: {},
+		});
+		const workItemId = workItem.id;
+		let planId;
+		try {
+			// Approvals
+			const approverId = {
+				__rl: true,
+				mode: 'id',
+				value: process.env.POLARION_APPROVER || 'admin',
+			};
+			const [added] = await run({
+				resource: 'approval',
+				operation: 'create',
+				workItemId,
+				approverId,
+			});
+			assert.equal(added.status, 'waiting');
+			const [decided] = await run({
+				resource: 'approval',
+				operation: 'update',
+				workItemId,
+				approverId,
+				approvalStatus: 'approved',
+			});
+			assert.equal(decided.status, 'approved');
+			const approvals = await run({
+				resource: 'approval',
+				operation: 'getAll',
+				workItemId,
+				returnAll: true,
+			});
+			assert.deepEqual(
+				approvals.map((a) => a.status),
+				['approved'],
+			);
+			await run({ resource: 'approval', operation: 'delete', workItemId, approverId });
+			assert.deepEqual(
+				await run({ resource: 'approval', operation: 'getAll', workItemId, returnAll: true }),
+				[],
+			);
+
+			// Test steps
+			const steps = await run({
+				resource: 'testStep',
+				operation: 'create',
+				workItemId,
+				stepsJson: JSON.stringify([
+					{ step: 'Open the page', expectedResult: 'The page shows' },
+					{ step: 'Click Save', expectedResult: 'Saved' },
+				]),
+			});
+			assert.deepEqual(
+				steps.map((s) => [s.index, s.step, s.expectedResult]),
+				[
+					[1, 'Open the page', 'The page shows'],
+					[2, 'Click Save', 'Saved'],
+				],
+			);
+			const [changed] = await run({
+				resource: 'testStep',
+				operation: 'update',
+				workItemId,
+				stepIndex: 2,
+				stepJson: '{"expectedResult": "Saved and closed"}',
+			});
+			assert.deepEqual([changed.step, changed.expectedResult], ['Click Save', 'Saved and closed']);
+			await run({ resource: 'testStep', operation: 'delete', workItemId, deleteStepIndex: '1' });
+			assert.deepEqual(
+				(await run({ resource: 'testStep', operation: 'getAll', workItemId })).map((s) => s.step),
+				['Click Save'],
+			);
+
+			// Hyperlinks
+			const [role] = await load('getHyperlinkRoles');
+			assert.ok(role, 'a hyperlink role');
+			const hyperlinkUri = `https://issues.example.com/n8n-${stamp}`;
+			const link = { resource: 'hyperlink', workItemId, hyperlinkUri, hyperlinkRole: role.value };
+			await run({ ...link, operation: 'create' });
+			const links = await run({ ...link, operation: 'create' });
+			assert.equal(links.filter((l) => l.uri === hyperlinkUri).length, 1, 'added once');
+			const [removed] = await run({ ...link, operation: 'delete', hyperlinkRole: '' });
+			assert.equal(removed.removed, 1);
+			assert.deepEqual(await run({ resource: 'hyperlink', operation: 'getAll', workItemId }), []);
+
+			// Plans
+			const templates = await load('getPlanTemplates');
+			assert.ok(templates.length, 'plan templates');
+			const [plan] = await run({
+				resource: 'plan',
+				operation: 'create',
+				newPlanId: `n8n${stamp}`,
+				planName: `n8n plan ${stamp}`,
+				planTemplate: templates[0].value,
+				planFields: { startDate: '2026-12-01T00:00:00', dueDate: '2026-12-14T00:00:00' },
+			});
+			planId = plan.id;
+			assert.equal(plan.id, `${POLARION_PROJECT}/n8n${stamp}`);
+			assert.equal(plan.dueDate, '2026-12-14');
+			const [renamed] = await run({
+				resource: 'plan',
+				operation: 'update',
+				planId,
+				planUpdateFields: { name: `n8n plan ${stamp} (renamed)` },
+			});
+			assert.equal(renamed.name, `n8n plan ${stamp} (renamed)`);
+			await run({ resource: 'plan', operation: 'addWorkItems', planId, planWorkItems: workItemId });
+			const [withItem] = await run({ resource: 'plan', operation: 'get', planId, output: 'raw' });
+			assert.deepEqual(
+				withItem.relationships.workItems.data.map((w) => w.id),
+				[workItemId],
+			);
+			await run({
+				resource: 'plan',
+				operation: 'removeWorkItems',
+				planId,
+				planWorkItems: workItemId,
+			});
+			for (const filter of [`n8n${stamp}`, `plan ${stamp}`]) {
+				const found = (await load('searchPlans', {}, filter)).results;
+				assert.deepEqual(
+					found.map((p) => p.value),
+					[planId],
+					filter,
+				);
+			}
+		} finally {
+			if (planId) await run({ resource: 'plan', operation: 'delete', planId });
+			await run({ resource: 'workItem', operation: 'delete', workItemId });
+		}
+	},
+);

@@ -378,6 +378,8 @@ test('work item search matches ID or title per word and escapes query syntax', (
 		workItemSearchQuery('a:(b)'),
 		'(id:a\\:\\(b\\)* OR id:A\\:\\(B\\)* OR title:a\\:\\(b\\)*)',
 	);
+	// Plans have a name, no title
+	assert.equal(workItemSearchQuery('v2', 'name'), '(id:v2* OR id:V2* OR name:v2*)');
 });
 
 test('reads a file response with its name and type, and a failure as JSON', async () => {
