@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+	fieldChanges,
+	MAX_VALUES,
 	newChanges,
 	pollQuery,
 	PolarionTrigger,
@@ -315,4 +317,106 @@ test('does not miss a change after many deletes during one poll', async () => {
 		original.slice(15).filter((id) => !emitted.has(id)),
 		[],
 	);
+});
+
+const wi = (id, status, extra = {}) => ({ id, attributes: { status, ...extra } });
+
+test('field change: a change to the value starts the workflow, an edit of another field does not', () => {
+	const first = fieldChanges([wi('P/WI-1', 'open')], {}, 'status', 'done');
+	// Not seen before and not the target value: nothing, but the value is kept
+	assert.deepEqual(first.emit, []);
+	const second = fieldChanges(
+		[wi('P/WI-1', 'done'), wi('P/WI-2', 'done')],
+		{ ...first.values, 'P/WI-2': 'done' },
+		'status',
+		'done',
+	);
+	assert.deepEqual(
+		second.emit.map((e) => [e.item.id, e.change]),
+		[['P/WI-1', { field: 'status', from: 'open', to: 'done' }]],
+	);
+	// Changed To empty: any change of the field, but not the same value again
+	const third = fieldChanges(
+		[wi('P/WI-1', 'done'), wi('P/WI-2', 'open')],
+		second.values,
+		'status',
+		'',
+	);
+	assert.deepEqual(
+		third.emit.map((e) => e.change),
+		[{ field: 'status', from: 'done', to: 'open' }],
+	);
+});
+
+test('field change: an item that was not seen yet starts the workflow with from null', () => {
+	const result = fieldChanges([wi('P/WI-9', 'done')], {}, 'status', 'done');
+	assert.deepEqual(result.emit[0].change, { field: 'status', from: null, to: 'done' });
+});
+
+test('field change: reads relationships and non-text values', () => {
+	const item = {
+		id: 'P/WI-1',
+		attributes: { categories: ['a', 'b'] },
+		relationships: {
+			assignee: { data: [{ type: 'users', id: 'u1' }] },
+			author: { data: { type: 'users', id: 'u2' } },
+		},
+	};
+	const change = (field) => fieldChanges([item], {}, field, '').emit[0].change.to;
+	assert.equal(change('assignee'), '["u1"]');
+	assert.equal(change('author'), 'u2');
+	assert.equal(change('categories'), '["a","b"]');
+	assert.equal(change('missing'), null);
+});
+
+test('field change: keeps the values of the most recently changed items only', () => {
+	const values = {};
+	for (let i = 0; i < MAX_VALUES; i++) values[`P/WI-${i}`] = 'open';
+	// WI-0 changes again, so WI-1 is now the least recently changed
+	const result = fieldChanges([wi('P/WI-0', 'open'), wi('P/WI-new', 'open')], values, 'status', '');
+	assert.equal(Object.keys(result.values).length, MAX_VALUES);
+	assert.ok('P/WI-0' in result.values);
+	assert.ok(!('P/WI-1' in result.values));
+});
+
+test('poll with a field change: only the status change starts the workflow, with change in the output', async () => {
+	const now = Date.now();
+	const list = [
+		{ id: 'P/WI-1', attributes: { status: 'open', updated: new Date(now - 90_000).toISOString() } },
+		{ id: 'P/WI-2', attributes: { status: 'open', updated: new Date(now - 91_000).toISOString() } },
+	];
+	const ctx = pagedServer(list);
+	const options = { onlyWhenFieldChanges: { change: { field: 'status', changedTo: 'done' } } };
+	ctx.getNodeParameter = (name, fallback) =>
+		({ project: 'P', simplify: true, options })[name] ?? fallback;
+	const trigger = new PolarionTrigger();
+	assert.deepEqual(await pollAll(trigger, ctx, 1), []);
+	// WI-1 goes to done, WI-2 gets a new title
+	const later = new Date(Date.now() - 1000).toISOString();
+	list.splice(
+		0,
+		2,
+		{ id: 'P/WI-1', attributes: { status: 'done', updated: later } },
+		{ id: 'P/WI-2', attributes: { status: 'open', title: 'New', updated: later } },
+	);
+	const result = await trigger.poll.call(ctx);
+	assert.deepEqual(
+		result[0].map((r) => [r.json.id, r.json.status, r.json.change]),
+		[['P/WI-1', 'done', { field: 'status', from: 'open', to: 'done' }]],
+	);
+});
+
+test('watches documents with the document list of the project', async () => {
+	const paths = [];
+	const ctx = pagedServer([]);
+	ctx.getNodeParameter = (name, fallback) =>
+		({ project: 'P', simplify: false, options: {}, watch: 'document' })[name] ?? fallback;
+	const request = ctx.helpers.httpRequestWithAuthentication;
+	ctx.helpers.httpRequestWithAuthentication = async (name, options) => {
+		paths.push([options.url, options.qs['fields[documents]'], options.qs.sort]);
+		return request(name, options);
+	};
+	await new PolarionTrigger().poll.call(ctx);
+	assert.match(paths[0][0], /\/projects\/P\/documents$/);
+	assert.deepEqual(paths[0].slice(1), ['@all', '~updated']);
 });
