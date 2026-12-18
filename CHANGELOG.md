@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Package: the author email is an address that receives mail, for the ownership check of the n8n Creator Portal.
+
 ## 0.5.0
 
 - Approval: add and remove approvers of a work item, list approvals, set a decision. A new approver starts with the decision Waiting.

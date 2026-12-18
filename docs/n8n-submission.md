@@ -26,7 +26,8 @@ Steps:
 2. Check that npm shows the provenance statement of the version.
 3. Sign in at <https://creators.n8n.io/nodes>, select **Submit node package**, enter the npm URL <https://www.npmjs.com/package/n8n-nodes-polarion> and confirm that you are the author.
 4. Leave "I am an official representative of this integration" unchecked: the package is not from Siemens.
-5. The review can take up to four weeks. n8n sends the result by email.
+5. The portal sends a one-time token to the author email in `package.json` to confirm ownership. Enter the token in the portal.
+6. The review can take up to four weeks. n8n sends the result by email.
 
 ## Workflow template
 
