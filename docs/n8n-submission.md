@@ -27,7 +27,13 @@ Steps:
 3. Sign in at <https://creators.n8n.io/nodes>, select **Submit node package**, enter the npm URL <https://www.npmjs.com/package/n8n-nodes-polarion> and confirm that you are the author.
 4. Leave "I am an official representative of this integration" unchecked: the package is not from Siemens.
 5. The portal sends a one-time token to the author email in `package.json` to confirm ownership. Enter the token in the portal.
-6. The review can take up to four weeks. n8n sends the result by email.
+6. After the automated review, the manual review waits for a demo video. Record one uncut video of 5 minutes or less on a test server and upload it in the portal. The video shows:
+   - the install of the submitted version from npm in **Settings > Community nodes**,
+   - a new workflow with the Polarion node,
+   - a new Polarion credential with a passing connection test,
+   - common operations, for example Work Item Create, Update and Get Many,
+   - an AI Agent that uses the Polarion node as a tool for one example action.
+7. The review can take up to four weeks. n8n sends the result by email.
 
 ## Workflow template
 
