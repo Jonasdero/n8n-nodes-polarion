@@ -5,15 +5,26 @@ import type {
 	INodeTypeDescription,
 	IPollFunctions,
 } from 'n8n-workflow';
-import { NodeConnectionTypes } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import { projectField } from '../Polarion/descriptions';
-import { polarionList, seg, simplify } from '../Polarion/GenericFunctions';
+import {
+	PAGE_SIZE,
+	polarionList,
+	polarionRequest,
+	seg,
+	simplify,
+} from '../Polarion/GenericFunctions';
 import { Polarion } from '../Polarion/Polarion.node';
 
-/** Most `id|updated` keys the trigger remembers between polls */
-export const MAX_SEEN = 10_000;
-
 const DAY_MS = 86_400_000;
+/** Pages and time that one poll uses at most; a larger backlog continues in the next poll */
+const POLL_PAGES = 100;
+const POLL_MS = 30_000;
+/**
+ * A count that drops and comes back right after the step-back, such as from two server nodes with a different index.
+ * After this many per poll, the trigger reads on, so such a server cannot stop it.
+ */
+const MAX_FLAPS = 10;
 
 /** Time of the last update of a work item in milliseconds; NaN without the field */
 const updatedAt = (item: IDataObject) =>
@@ -55,7 +66,23 @@ export function newChanges(
 	const keep = [...seen, ...emit.map(changeKey)].filter(
 		(key) => !(Date.parse(key.slice(key.lastIndexOf('|') + 1)) < nextFrom.getTime()),
 	);
-	return { emit, seen: keep.slice(-MAX_SEEN) };
+	// No cap: the window bounds the keys, and a dropped key inside it would start the workflow again
+	return { emit, seen: keep };
+}
+
+/** A window that one poll could not read to the end */
+interface Backlog {
+	/** List and query of the backlog: after a change of the parameters, the page numbers do not fit */
+	list?: string;
+	from: string;
+	to: string;
+	/** Next page to read */
+	page: number;
+	/** Number of items in the list at the last read, to see deletes between two reads */
+	count?: number;
+	/** Oldest update that the trigger emitted in this window, and the keys with exactly that time */
+	low?: number;
+	lowKeys: string[];
 }
 
 interface PollState {
@@ -63,6 +90,7 @@ interface PollState {
 	start?: string;
 	checkpoint?: string;
 	seen?: string[];
+	backlog?: Backlog;
 }
 
 export class PolarionTrigger implements INodeType {
@@ -72,8 +100,10 @@ export class PolarionTrigger implements INodeType {
 		icon: { light: 'file:polarion.svg', dark: 'file:polarion.dark.svg' },
 		group: ['trigger'],
 		version: 1,
-		description: 'Starts the workflow when work items in a Polarion project are created or updated',
-		subtitle: '={{"Work item created or updated"}}',
+		description:
+			'Starts the workflow when work items or test runs in a Polarion project are created or updated',
+		subtitle:
+			'={{$parameter["watch"] === "testRun" ? "Test run created or updated" : "Work item created or updated"}}',
 		defaults: { name: 'Polarion Trigger' },
 		polling: true,
 		inputs: [],
@@ -82,12 +112,29 @@ export class PolarionTrigger implements INodeType {
 		properties: [
 			{
 				displayName:
-					'Polls Polarion for work items whose Updated date is in the poll window. Best effort: see the README for limits, for example deleted work items do not start the workflow.',
+					'Polls Polarion for work items or test runs whose Updated date is in the poll window. Best effort: see the README for limits, for example deleted items do not start the workflow.',
 				name: 'notice',
 				type: 'notice',
 				default: '',
 			},
 			{ ...projectField, displayOptions: undefined },
+			{
+				displayName: 'Watch',
+				name: 'watch',
+				type: 'options',
+				required: true,
+				noDataExpression: true,
+				options: [
+					{ name: 'Work Items', value: 'workItem' },
+					{
+						name: 'Test Runs',
+						value: 'testRun',
+						description:
+							'For example a test run whose status changed. Needs Polarion 2310 or later.',
+					},
+				],
+				default: 'workItem',
+			},
 			{
 				displayName: 'Simplify',
 				name: 'simplify',
@@ -108,7 +155,8 @@ export class PolarionTrigger implements INodeType {
 						type: 'string',
 						default: '',
 						placeholder: 'type:requirement',
-						description: 'Only work items that match this Polarion query. Empty: all work items.',
+						description:
+							'Only work items or test runs that match this Polarion query, for example status:passed for test runs. Empty: all.',
 					},
 					{
 						displayName: 'Overlap (Minutes)',
@@ -136,9 +184,11 @@ export class PolarionTrigger implements INodeType {
 		const userQuery = options.query ?? '';
 		const overlap = (options.overlapMinutes ?? 5) * 60_000;
 		const simple = this.getNodeParameter('simplify', true) as boolean;
-		const path = `/projects/${seg(project)}/workitems`;
+		const testRuns = this.getNodeParameter('watch', 'workItem') === 'testRun';
+		const path = `/projects/${seg(project)}/${testRuns ? 'testruns' : 'workitems'}`;
+		const since = testRuns ? '2310' : undefined;
 		// Newest first (`~` is descending in Polarion), so reading can stop at the first page older than the window
-		const qs = { 'fields[workitems]': '@all', sort: '~updated' };
+		const qs = { [`fields[${testRuns ? 'testruns' : 'workitems'}]`]: '@all', sort: '~updated' };
 		const now = new Date();
 		const shape = (items: IDataObject[]) =>
 			this.helpers.returnJsonArray(simple ? items.map(simplify) : items);
@@ -150,6 +200,8 @@ export class PolarionTrigger implements INodeType {
 				path,
 				{ ...qs, ...(userQuery.trim() ? { query: userQuery.trim() } : {}) },
 				5,
+				undefined,
+				since,
 			);
 			return items.length ? [shape(items)] : null;
 		}
@@ -162,25 +214,142 @@ export class PolarionTrigger implements INodeType {
 			return null;
 		}
 
-		const from = new Date(
-			Math.max(Date.parse(state.checkpoint) - overlap, Date.parse(state.start ?? '') || 0),
-		);
-		const items = await polarionList.call(
-			this,
-			path,
-			{ ...qs, query: pollQuery(from, userQuery) },
-			Infinity,
-			(page) => page.some((item) => updatedAt(item) < from.getTime()),
-		);
-		// Only after the whole window was read: a failed page leaves the checkpoint where it was
-		const { emit, seen } = newChanges(
-			items,
-			state.seen ?? [],
-			from,
-			new Date(now.getTime() - overlap),
-		);
-		state.checkpoint = now.toISOString();
+		const list = `${path}?${userQuery.trim()}`;
+		const window: Backlog =
+			state.backlog?.list === list
+				? state.backlog
+				: {
+						list,
+						// A backlog of other parameters starts again from its start
+						from:
+							state.backlog?.from ??
+							new Date(
+								Math.max(
+									Date.parse(state.checkpoint) - overlap,
+									Date.parse(state.start ?? '') || 0,
+								),
+							).toISOString(),
+						to: now.toISOString(),
+						page: 1,
+						lowKeys: [],
+					};
+		const from = new Date(window.from);
+		const to = Date.parse(window.to);
+		const items: IDataObject[] = [];
+		let { page, count } = window;
+		// Static data is JSON: no Infinity
+		let low = window.low ?? Infinity;
+		const lowKeys = new Set(window.lowKeys);
+		let done = false;
+		let previous = '';
+		let flaps = 0;
+		let steppedBack = false;
+		/** Page to read when a skip forward lands behind unread items */
+		let skippedFrom: number | undefined;
+		/** Whether the trigger already read this item in this window, or it belongs to the next window */
+		const isRead = (item: IDataObject) => {
+			const updated = updatedAt(item);
+			return updated > to || updated > low || (updated === low && lowKeys.has(changeKey(item)));
+		};
+		const started = Date.now();
+		for (
+			let reads = 0;
+			reads < POLL_PAGES && !done && (reads === 0 || Date.now() - started < POLL_MS);
+			reads++
+		) {
+			const body = (await polarionRequest.call(this, 'GET', path, {
+				qs: {
+					...qs,
+					query: pollQuery(from, userQuery),
+					'page[size]': PAGE_SIZE,
+					'page[number]': page,
+				},
+				since,
+			})) as IDataObject;
+			if (!Array.isArray(body.data))
+				throw new NodeOperationError(this.getNode(), `Polarion sent no list for page ${page}`);
+			const data = body.data as IDataObject[];
+			const total = (body.meta as IDataObject | undefined)?.totalCount;
+			const before = count;
+			if (steppedBack && typeof total === 'number' && typeof before === 'number' && total > before)
+				flaps++;
+			steppedBack = false;
+			if (
+				typeof total === 'number' &&
+				typeof count === 'number' &&
+				total < count &&
+				flaps < MAX_FLAPS
+			) {
+				// Items were deleted since the last read and the rest moved up: read again from where the moved items are now
+				page = Math.max(1, (skippedFrom ?? page) - Math.ceil((count - total) / PAGE_SIZE));
+				count = total;
+				previous = '';
+				steppedBack = true;
+				skippedFrom = undefined;
+				continue;
+			}
+			if (skippedFrom !== undefined) {
+				const landed = data.length > 0 && isRead(data[0]);
+				const back = skippedFrom;
+				skippedFrom = undefined;
+				if (!landed) {
+					// The count grew below the unread items, such as older items that came late: read page by page
+					page = back;
+					if (typeof total === 'number') count = total;
+					previous = '';
+					continue;
+				}
+			}
+			// New changes came on top and moved the unread items down: skip the pages that hold only read items
+			let next = page + 1;
+			if (typeof total === 'number' && typeof before === 'number' && total > before) {
+				next = page + Math.max(1, Math.floor((total - before) / PAGE_SIZE));
+				// Checked on the next read: the skip is right only when that page starts with a read item
+				if (next > page + 1) skippedFrom = page + 1;
+			}
+			if (typeof total === 'number') count = total;
+			const key = data.map((d) => d.id).join('\n');
+			// The same page again with the same count: the server ignores the page number
+			if (data.length && key === previous && total === before) {
+				throw new NodeOperationError(
+					this.getNode(),
+					`Polarion sent the same page twice (page ${page}). The server may not support paging; Polarion 2304 or later is needed.`,
+				);
+			}
+			previous = key;
+			for (const item of data) {
+				// Newer changes belong to the next window. Items at or above `low` moved down after a change on top: emitted.
+				if (isRead(item)) continue;
+				const updated = updatedAt(item);
+				if (updated < low) {
+					low = updated;
+					lowKeys.clear();
+				}
+				lowKeys.add(changeKey(item));
+				items.push(item);
+			}
+			const links = body.links as IDataObject | undefined;
+			done =
+				!data.length ||
+				(links ? !links.next : data.length < PAGE_SIZE) ||
+				data.some((item) => updatedAt(item) < from.getTime());
+			page = next;
+		}
+		// Only after the pages were read: a failed page leaves the state where it was
+		const { emit, seen } = newChanges(items, state.seen ?? [], from, new Date(to - overlap));
 		state.seen = seen;
+		if (done) {
+			state.checkpoint = window.to;
+			delete state.backlog;
+		} else {
+			state.backlog = {
+				...window,
+				page: skippedFrom ?? page,
+				count,
+				low: Number.isFinite(low) ? low : undefined,
+				lowKeys: [...lowKeys],
+			};
+		}
 		return emit.length ? [shape(emit)] : null;
 	}
 }

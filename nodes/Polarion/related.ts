@@ -10,12 +10,13 @@ import {
 	seg,
 	workItemIdIn,
 } from './GenericFunctions';
+import { testRunId } from './testing';
 
 const value = (item: Item, name: string) =>
 	String(item.context.getNodeParameter(name, item.i, '', { extractValue: true }) ?? '').trim();
 
 /** REST path and full ID of the selected work item */
-function workItem(item: Item) {
+export function workItem(item: Item) {
 	const input = value(item, 'workItemId');
 	return {
 		path: `/projects/${seg(item.project)}/workitems/${seg(workItemIdIn(item.project, input))}`,
@@ -23,14 +24,30 @@ function workItem(item: Item) {
 	};
 }
 
-/** Short ID such as `3` from `3` or `MyProject/WI-1/3` of a comment or attachment; a full ID of another work item fails */
+/** The work item or test run that holds a comment or attachment: REST path, full ID, name, JSON:API type prefix */
+export function parentOf(item: Item) {
+	if (value(item, 'parent') === 'testRun') {
+		const run = testRunId(item);
+		return {
+			path: `/projects/${seg(item.project)}/testruns/${seg(run)}`,
+			id: `${item.project}/${run}`,
+			name: 'test run',
+			prefix: 'testrun',
+			since: '2310',
+		};
+	}
+	return { ...workItem(item), name: 'work item', prefix: 'workitem', since: undefined };
+}
+
+/** Short ID such as `3` from `3` or `MyProject/WI-1/3` of a comment or attachment; a full ID of another parent fails */
 function childId(item: Item, name: string, kind = 'comment'): string {
 	const input = value(item, name);
 	const id = lastSegment(input);
-	if (input.includes('/') && input !== `${workItem(item).id}/${id}`) {
+	const parent = parentOf(item);
+	if (input.includes('/') && input !== `${parent.id}/${id}`) {
 		throw new NodeOperationError(
 			item.context.getNode(),
-			`The ${kind} "${input}" is not ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} of work item ${workItem(item).id}`,
+			`The ${kind} "${input}" is not ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} of ${parent.name} ${parent.id}`,
 			{ itemIndex: item.i },
 		);
 	}
@@ -45,18 +62,27 @@ const commentId = (item: Item, name: string) => childId(item, name);
 
 export async function commentOperation(item: Item, operation: string): Promise<IDataObject[]> {
 	const { context, i } = item;
-	const { path, id } = workItem(item);
+	const { path, id, prefix, since } = parentOf(item);
+	const type = `${prefix}_comments`;
 	if (operation === 'getAll') {
 		return item.shape(
-			await polarionList.call(context, `${path}/comments`, item.fieldsQs(), item.limit()),
+			await polarionList.call(
+				context,
+				`${path}/comments`,
+				item.fieldsQs(),
+				item.limit(),
+				undefined,
+				since,
+			),
 		);
 	}
 	if (operation === 'update') {
 		const comment = commentId(item, 'commentId');
 		await polarionRequest.call(context, 'PATCH', `${path}/comments/${seg(comment)}`, {
+			since,
 			body: {
 				data: {
-					type: 'workitem_comments',
+					type,
 					id: `${id}/${comment}`,
 					attributes: { resolved: context.getNodeParameter('resolved', i) as boolean },
 				},
@@ -64,6 +90,7 @@ export async function commentOperation(item: Item, operation: string): Promise<I
 		});
 		const body = await polarionRequest.call(context, 'GET', `${path}/comments/${seg(comment)}`, {
 			qs: item.fieldsQs(),
+			since,
 		});
 		return item.shape([body.data as IDataObject]);
 	}
@@ -71,10 +98,11 @@ export async function commentOperation(item: Item, operation: string): Promise<I
 		const title = value(item, 'commentTitle');
 		const replyTo = value(item, 'replyTo');
 		const body = await polarionRequest.call(context, 'POST', `${path}/comments`, {
+			since,
 			body: {
 				data: [
 					{
-						type: 'workitem_comments',
+						type,
 						attributes: {
 							text: { type: 'text/html', value: context.getNodeParameter('text', i) },
 							...(title ? { title } : {}),
@@ -84,7 +112,7 @@ export async function commentOperation(item: Item, operation: string): Promise<I
 									relationships: {
 										parentComment: {
 											data: {
-												type: 'workitem_comments',
+												type,
 												id: `${id}/${commentId(item, 'replyTo')}`,
 											},
 										},
@@ -187,16 +215,26 @@ export async function userOperation(item: Item, operation: string): Promise<IDat
 
 export async function attachmentOperation(item: Item, operation: string): Promise<IDataObject[]> {
 	const { context, i } = item;
-	const { path, id } = workItem(item);
+	const { path, id, prefix, since } = parentOf(item);
 	const attachments = `${path}/attachments`;
 	const read = async (attachment: string) => {
 		const body = await polarionRequest.call(context, 'GET', `${attachments}/${seg(attachment)}`, {
 			qs: item.fieldsQs(),
+			since,
 		});
 		return item.shape([body.data as IDataObject]);
 	};
 	if (operation === 'getAll') {
-		return item.shape(await polarionList.call(context, attachments, item.fieldsQs(), item.limit()));
+		return item.shape(
+			await polarionList.call(
+				context,
+				attachments,
+				item.fieldsQs(),
+				item.limit(),
+				undefined,
+				since,
+			),
+		);
 	}
 	if (operation === 'create') {
 		const field = value(item, 'binaryPropertyName');
@@ -205,13 +243,14 @@ export async function attachmentOperation(item: Item, operation: string): Promis
 		const fileName = String(options.fileName ?? '').trim() || binary.fileName || 'file';
 		const title = String(options.title ?? '').trim();
 		const body = await polarionRequest.call(context, 'POST', attachments, {
+			since,
 			raw: multipartBody(
 				{
 					// Polarion reads this field as text, not as a JSON part
 					resource: JSON.stringify({
 						data: [
 							{
-								type: 'workitem_attachments',
+								type: `${prefix}_attachments`,
 								attributes: { fileName, ...(title ? { title } : {}) },
 							},
 						],
@@ -238,7 +277,7 @@ export async function attachmentOperation(item: Item, operation: string): Promis
 	const attachment = childId(item, 'attachmentId', 'attachment');
 	if (operation === 'get') return await read(attachment);
 	if (operation === 'delete') {
-		await polarionRequest.call(context, 'DELETE', `${attachments}/${seg(attachment)}`);
+		await polarionRequest.call(context, 'DELETE', `${attachments}/${seg(attachment)}`, { since });
 		return [{ deleted: true, id: `${id}/${attachment}` }];
 	}
 	throw new NodeOperationError(context.getNode(), `The operation "${operation}" is not supported`, {
@@ -249,13 +288,13 @@ export async function attachmentOperation(item: Item, operation: string): Promis
 /** The file of an attachment as binary data of the output item */
 export async function downloadAttachment(item: Item): Promise<INodeExecutionData> {
 	const { context } = item;
-	const { path, id } = workItem(item);
+	const { path, id, since } = parentOf(item);
 	const attachment = childId(item, 'attachmentId', 'attachment');
 	const file = await polarionRequest.call(
 		context,
 		'GET',
 		`${path}/attachments/${seg(attachment)}/content`,
-		{ binary: true },
+		{ binary: true, since },
 	);
 	const fileName = (file.fileName as string) || attachment.replace(/^\d+-/, '');
 	// Polarion sends every file as octet-stream: then n8n takes the type from the file name

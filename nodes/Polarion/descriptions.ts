@@ -1,5 +1,6 @@
 import type { INodeProperties } from 'n8n-workflow';
 import { documentProperties, workItemField } from './documentDescriptions';
+import { planOperations, planProperties } from './planDescriptions';
 import { testOperations, testProperties } from './testDescriptions';
 
 /** Project picker for every operation that works inside one project */
@@ -177,14 +178,18 @@ export const properties: INodeProperties[] = [
 		type: 'options',
 		noDataExpression: true,
 		options: [
+			{ name: 'Approval', value: 'approval' },
 			{ name: 'Attachment', value: 'attachment' },
 			{ name: 'Comment', value: 'comment' },
 			{ name: 'Document', value: 'document' },
 			{ name: 'Document Part', value: 'documentPart' },
+			{ name: 'Hyperlink', value: 'hyperlink' },
 			{ name: 'Linked Work Item', value: 'linkedWorkItem' },
+			{ name: 'Plan', value: 'plan' },
 			{ name: 'Project', value: 'project' },
 			{ name: 'Test Record', value: 'testRecord' },
 			{ name: 'Test Run', value: 'testRun' },
+			{ name: 'Test Step', value: 'testStep' },
 			{ name: 'User', value: 'user' },
 			{ name: 'Work Item', value: 'workItem' },
 		],
@@ -274,14 +279,15 @@ export const properties: INodeProperties[] = [
 			{
 				name: 'Create',
 				value: 'create',
-				action: 'Add a comment to a work item',
-				description: 'Add a comment, or a reply to a comment',
+				action: 'Add a comment',
+				description: 'Add a comment to a work item or test run, or a reply to a comment',
 			},
 			{
 				name: 'Get Many',
 				value: 'getAll',
-				action: 'Get many comments of a work item',
-				description: 'Read the comments of a work item, with replies and resolved state',
+				action: 'Get many comments',
+				description:
+					'Read the comments of a work item or test run, with replies and resolved state',
 			},
 			{
 				name: 'Update',
@@ -322,6 +328,20 @@ export const properties: INodeProperties[] = [
 	},
 	...documentProperties.slice(0, 2),
 	...testOperations,
+	...planOperations,
+	{
+		displayName: 'Parent',
+		name: 'parent',
+		type: 'options',
+		noDataExpression: true,
+		options: [
+			{ name: 'Work Item', value: 'workItem' },
+			{ name: 'Test Run', value: 'testRun', description: 'Needs Polarion 2310 or later' },
+		],
+		default: 'workItem',
+		description: 'Whether the comments or attachments belong to a work item or a test run',
+		displayOptions: { show: { resource: ['attachment', 'comment'] } },
+	},
 
 	// Two definitions: n8n shows a parameter when all keys of `show` match, so one cannot express "not Project Get Many"
 	{
@@ -329,13 +349,17 @@ export const properties: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				resource: [
+					'approval',
 					'attachment',
 					'comment',
 					'document',
 					'documentPart',
+					'hyperlink',
 					'linkedWorkItem',
+					'plan',
 					'testRecord',
 					'testRun',
+					'testStep',
 					'workItem',
 				],
 			},
@@ -348,7 +372,10 @@ export const properties: INodeProperties[] = [
 		show: { resource: ['workItem'], operation: ['delete', 'get', 'update'] },
 	}),
 	workItemField('workItemId', 'Work Item', 'The work item', {
-		show: { resource: ['attachment', 'comment', 'linkedWorkItem'] },
+		show: { resource: ['attachment', 'comment'], parent: ['workItem'] },
+	}),
+	workItemField('workItemId', 'Work Item', 'The work item', {
+		show: { resource: ['linkedWorkItem'] },
 	}),
 	{
 		displayName: 'Type Name or ID',
@@ -543,7 +570,7 @@ export const properties: INodeProperties[] = [
 		type: 'options',
 		typeOptions: {
 			loadOptionsMethod: 'getComments',
-			loadOptionsDependsOn: ['project.value', 'workItemId.value'],
+			loadOptionsDependsOn: ['project.value', 'parent', 'workItemId.value', 'testRunId.value'],
 		},
 		default: '',
 		description:
@@ -556,7 +583,7 @@ export const properties: INodeProperties[] = [
 		type: 'options',
 		typeOptions: {
 			loadOptionsMethod: 'getComments',
-			loadOptionsDependsOn: ['project.value', 'workItemId.value'],
+			loadOptionsDependsOn: ['project.value', 'parent', 'workItemId.value', 'testRunId.value'],
 		},
 		required: true,
 		default: '',
@@ -632,6 +659,11 @@ export const properties: INodeProperties[] = [
 
 	// Attachment, test run and test record
 	...testProperties,
+	...planProperties,
+	...getManyFields('approval'),
+	...getManyFields('plan'),
+	...outputField({ resource: ['approval'], operation: ['create', 'getAll', 'update'] }),
+	...outputField({ resource: ['plan'], operation: ['create', 'get', 'getAll', 'update'] }),
 	...getManyFields('attachment'),
 	...getManyFields('testRun'),
 	...getManyFields('testRecord'),

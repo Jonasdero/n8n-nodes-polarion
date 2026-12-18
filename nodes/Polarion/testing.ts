@@ -17,25 +17,27 @@ const SINCE = '2310';
 const value = (item: Item, name: string) =>
 	String(item.context.getNodeParameter(name, item.i, '', { extractValue: true }) ?? '').trim();
 
-/** Short test run ID from `Run 1` or `MyProject/Run 1`; a full ID of another project fails */
-function testRunId(item: Item): string {
-	const input = value(item, 'testRunId');
+/** Short ID such as `Run 1` from `Run 1` or `MyProject/Run 1` of a test run or plan; a full ID of another project fails */
+export function ownId(item: Item, name: string, kind: string): string {
+	const input = value(item, name);
 	const prefix = `${item.project}/`;
 	if (input.includes('/') && !input.startsWith(prefix)) {
 		throw new NodeOperationError(
 			item.context.getNode(),
-			`The test run "${input}" is not in project ${item.project}`,
+			`The ${kind} "${input}" is not in project ${item.project}`,
 			{ itemIndex: item.i },
 		);
 	}
 	const id = input.startsWith(prefix) ? input.slice(prefix.length) : input;
 	if (!id) {
-		throw new NodeOperationError(item.context.getNode(), 'The test run is empty', {
+		throw new NodeOperationError(item.context.getNode(), `The ${kind} is empty`, {
 			itemIndex: item.i,
 		});
 	}
 	return id;
 }
+
+export const testRunId = (item: Item) => ownId(item, 'testRunId', 'test run');
 
 /** Attributes from a fields collection: empty values out, Custom Attributes (JSON) merged */
 function attributesOf(fields: IDataObject): IDataObject {

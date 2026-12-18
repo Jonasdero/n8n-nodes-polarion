@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+- Approval: add and remove approvers of a work item, list approvals, set a decision. A new approver starts with the decision Waiting.
+- Test Step: read, add, update and delete the steps of a test case. Update keeps the columns that it does not name. Delete has no default index.
+- Plan: get, list (the editor list finds plans by ID or name), create (also from a template), update and delete plans, and add or remove their work items. In Update, an empty field clears the value.
+- Hyperlink: add, list and remove the URLs of a work item. Hyperlink and Test Step Update read the data again just before the write and start over when someone else changed it.
+- Attachment and Comment: also for test runs (Parent: Test Run).
+- Polarion Trigger: Watch Test Runs starts the workflow when a test run is created or changed.
+- Polarion Trigger: a bulk change of more than 10,000 items no longer starts the workflow twice for the same change.
+- Polarion Trigger: a work item that is deleted or stops matching the query while the trigger reads the pages no longer makes the trigger miss another change.
+- Polarion Trigger: a backlog of more than 100,000 changes no longer stops the trigger. One poll reads up to 10,000 changes and starts no new page request after 30 seconds; the rest follows in the next polls.
+- These features need Polarion 2310 or later. Hyperlink uses the hyperlinks of a work item, which the REST API of Polarion 2304 also has. Hyperlink was tested with Polarion 2612 only.
+
 ## 0.4.0
 
 - Attachment: list, get, upload, download and delete the attachments of a work item.

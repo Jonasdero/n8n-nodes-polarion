@@ -25,26 +25,26 @@ export const testOperations: INodeProperties[] = [
 		{
 			name: 'Delete',
 			value: 'delete',
-			action: 'Delete an attachment of a work item',
+			action: 'Delete an attachment',
 		},
 		{
 			name: 'Download',
 			value: 'download',
-			action: 'Download an attachment of a work item',
+			action: 'Download an attachment',
 			description: 'Read the file of an attachment into a binary field',
 		},
-		{ name: 'Get', value: 'get', action: 'Get an attachment of a work item' },
+		{ name: 'Get', value: 'get', action: 'Get an attachment' },
 		{
 			name: 'Get Many',
 			value: 'getAll',
-			action: 'Get many attachments of a work item',
-			description: 'List the attachments of a work item: file name, title, size',
+			action: 'Get many attachments',
+			description: 'List the attachments of a work item or test run: file name, title, size',
 		},
 		{
 			name: 'Upload',
 			value: 'create',
-			action: 'Upload an attachment to a work item',
-			description: 'Attach the file of a binary field to the work item',
+			action: 'Upload an attachment',
+			description: 'Attach the file of a binary field to the work item or test run',
 		},
 	]),
 	operations('testRun', 'get', [
@@ -164,7 +164,7 @@ export const testProperties: INodeProperties[] = [
 		type: 'options',
 		typeOptions: {
 			loadOptionsMethod: 'getAttachments',
-			loadOptionsDependsOn: ['project.value', 'workItemId.value'],
+			loadOptionsDependsOn: ['project.value', 'parent', 'workItemId.value', 'testRunId.value'],
 		},
 		required: true,
 		default: '',
@@ -234,6 +234,23 @@ export const testProperties: INodeProperties[] = [
 		default: { mode: 'list', value: '' },
 		required: true,
 		displayOptions: show('testRecord'),
+		modes: [
+			{
+				displayName: 'From List',
+				name: 'list',
+				type: 'list',
+				typeOptions: { searchListMethod: 'searchTestRuns', searchable: true },
+			},
+			{ displayName: 'ID', name: 'id', type: 'string', placeholder: 'Nightly Build 42' },
+		],
+	},
+	{
+		displayName: 'Test Run',
+		name: 'testRunId',
+		type: 'resourceLocator',
+		default: { mode: 'list', value: '' },
+		required: true,
+		displayOptions: { show: { resource: ['attachment', 'comment'], parent: ['testRun'] } },
 		modes: [
 			{
 				displayName: 'From List',

@@ -73,7 +73,7 @@ function context(parameters, requests, { staticData = {}, mode = 'trigger' } = {
 				const list =
 					(options.method === 'POST' && !/\/actions\//.test(options.url)) ||
 					(options.method === 'GET' &&
-						/\/(projects|workitems|documents|spaces|parts|comments|linkedworkitems|backlinkedworkitems|users|getWorkflowActions|attachments|testruns|testrecords|getAvailableOptions)$/.test(
+						/\/(projects|workitems|documents|spaces|parts|comments|linkedworkitems|backlinkedworkitems|users|getWorkflowActions|attachments|testruns|testrecords|getAvailableOptions|approvals|teststeps|plans)$/.test(
 							options.url,
 						));
 				return { statusCode: 200, body: { data: list ? [item] : item } };
@@ -338,6 +338,76 @@ const runs = [
 		updateFields: {},
 		customFields: { mappingMode: 'defineBelow', value: { resolution: 'done' } },
 	},
+	...['getAll', 'create', 'update', 'delete'].map((operation) => ({
+		resource: 'approval',
+		operation,
+		workItemId: 'WI-1',
+		approverId: 'jdoe',
+		approvalStatus: 'approved',
+		returnAll: true,
+	})),
+	{ resource: 'testStep', operation: 'getAll', workItemId: 'WI-1' },
+	{
+		resource: 'testStep',
+		operation: 'create',
+		workItemId: 'WI-1',
+		stepsJson: '[{"step": "a", "expectedResult": "b"}]',
+	},
+	{
+		resource: 'testStep',
+		operation: 'update',
+		workItemId: 'WI-1',
+		stepIndex: 1,
+		stepJson: '{"expectedResult": "c"}',
+	},
+	{ resource: 'testStep', operation: 'delete', workItemId: 'WI-1', deleteStepIndex: '1' },
+	{ resource: 'plan', operation: 'getAll', planQuery: 'name:x', returnAll: true },
+	{
+		resource: 'plan',
+		operation: 'create',
+		planName: 'Sprint 1',
+		newPlanId: 'S1',
+		planTemplate: 'P/iteration',
+		planFields: { parent: 'R1', startDate: '2026-12-01T00:00:00', dueDate: '2026-12-14' },
+	},
+	{ resource: 'plan', operation: 'get', planId: 'P/S1' },
+	{ resource: 'plan', operation: 'update', planId: 'S1', planUpdateFields: { name: 'Sprint 2' } },
+	{ resource: 'plan', operation: 'delete', planId: 'S1' },
+	{ resource: 'plan', operation: 'addWorkItems', planId: 'S1', planWorkItems: 'WI-1, Q/WI-2' },
+	{ resource: 'plan', operation: 'removeWorkItems', planId: 'S1', planWorkItems: ['WI-1'] },
+	{ resource: 'hyperlink', operation: 'getAll', workItemId: 'WI-1' },
+	{
+		resource: 'hyperlink',
+		operation: 'create',
+		workItemId: 'WI-1',
+		hyperlinkUri: 'https://issues.example.com/1',
+		hyperlinkRole: 'ref_ext',
+	},
+	{
+		resource: 'hyperlink',
+		operation: 'delete',
+		workItemId: 'WI-1',
+		hyperlinkUri: 'https://issues.example.com/1',
+	},
+	...['getAll', 'get', 'create', 'download', 'delete'].map((operation) => ({
+		resource: 'attachment',
+		operation,
+		parent: 'testRun',
+		testRunId: 'R1',
+		attachmentId: 'P/R1/1-a.txt',
+		binaryPropertyName: 'data',
+		returnAll: true,
+	})),
+	...['getAll', 'create', 'update'].map((operation) => ({
+		resource: 'comment',
+		operation,
+		parent: 'testRun',
+		testRunId: 'R1',
+		commentId: '1',
+		text: 'x',
+		resolved: true,
+		returnAll: true,
+	})),
 ];
 
 test('every request of the nodes is in the Polarion REST API description', async () => {
@@ -350,6 +420,7 @@ test('every request of the nodes is in the Polarion REST API description', async
 	const staticData = { checkpoint: new Date(Date.now() - 60_000).toISOString(), seen: [] };
 	await trigger.poll.call(context(parameters, requests, { staticData }));
 	await trigger.poll.call(context(parameters, requests, { mode: 'manual' }));
+	await trigger.poll.call(context({ ...parameters, watch: 'testRun' }, requests, { staticData }));
 	const { listSearch, loadOptions, resourceMapping } = new Polarion().methods;
 	for (const method of [
 		...Object.values(listSearch),
@@ -409,6 +480,33 @@ test('inputs of another parent or a stale field stop before any change in Polari
 			},
 			/Custom field gone is not a field of work item type task/,
 		],
+		[
+			{
+				resource: 'plan',
+				operation: 'create',
+				newPlanId: 'S1',
+				planName: 'Sprint 1',
+				planFields: { attributesJson: '{"name": "Sprint 2"}' },
+			},
+			/Set name either in Custom Attributes \(JSON\) or in a field/,
+		],
+		[
+			{ resource: 'plan', operation: 'update', planId: 'S1', planUpdateFields: { name: ' ' } },
+			/A plan needs a name/,
+		],
+		[
+			{ resource: 'plan', operation: 'create', planName: ' ', planTemplate: 'release' },
+			/A plan needs a name/,
+		],
+		[
+			{
+				resource: 'plan',
+				operation: 'update',
+				planId: 'S1',
+				planUpdateFields: { attributesJson: '{"status": null}' },
+			},
+			/A plan needs a status/,
+		],
 	];
 	for (const [parameters, message] of cases) {
 		const requests = [];
@@ -422,4 +520,22 @@ test('inputs of another parent or a stale field stop before any change in Polari
 			[],
 		);
 	}
+});
+
+test('Plan Update clears a field that is empty', async () => {
+	const requests = [];
+	const parameters = {
+		project,
+		resource: 'plan',
+		operation: 'update',
+		planId: 'S1',
+		planUpdateFields: { description: null, dueDate: '', startDate: '2026-12-01' },
+	};
+	await new Polarion().execute.call(context(parameters, requests));
+	const patch = requests.find((r) => r.method === 'PATCH');
+	assert.deepEqual(patch.body.data.attributes, {
+		description: null,
+		dueDate: null,
+		startDate: '2026-12-01',
+	});
 });

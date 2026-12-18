@@ -1,7 +1,7 @@
 {
   "name": "n8n-nodes-polarion",
-  "version": "0.4.0",
-  "description": "n8n nodes for Siemens Polarion ALM: read, create, update and delete work items, comments, links and documents through the Polarion REST API, and start workflows on changed work items",
+  "version": "0.5.0",
+  "description": "n8n nodes for Siemens Polarion ALM: read, create, update and delete work items, comments, links, documents, test runs, approvals, test steps and plans through the Polarion REST API, and start workflows on changed work items and test runs",
   "license": "MIT",
   "homepage": "https://github.com/Jonasdero/n8n-nodes-polarion#readme",
   "keywords": [
@@ -14,9 +14,9 @@
     "work-items"
   ],
   "author": {
-    "name": "Jonasdero",
+    "name": "roser.dev",
     "email": "Jonasdero@users.noreply.github.com",
-    "url": "https://github.com/Jonasdero"
+    "url": "https://roser.dev"
   },
   "repository": {
     "type": "git",
