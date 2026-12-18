@@ -48,7 +48,10 @@ as `<merge-commit-sha>`.
 - **Personal data:** put no personal data into the repository, a commit, a
   pull request or a text on npm. Examples: email addresses, home paths such
   as `/Users/<name>`, real names of other people. Commit with your GitHub
-  no-reply email address (`git config user.email`).
+  no-reply email address (`git config user.email`). One exception: the
+  author email in `package.json`. The n8n Creator Portal sends its ownership
+  token to that address, so it must receive mail. Change it only on request
+  of the maintainer.
 - **Tests:** a change of behaviour or a bug fix comes with a test. Details:
   [docs/testing.md](docs/testing.md).
 - **Node rules:** see the sections "In this repository" in

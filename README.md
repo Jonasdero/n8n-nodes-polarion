@@ -6,6 +6,10 @@ Polarion is an application lifecycle management system for requirements, tests, 
 
 [n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/sustainable-use-license/) workflow automation platform.
 
+**Demo video (2.5 minutes):** install from npm, a credential with a connection test, Work Item Create, Update and Get Many, and an AI Agent that uses the Polarion node as a tool. Select the image to play the video.
+
+[![The AI Agent gets a work item with the Polarion tool](https://raw.githubusercontent.com/Jonasdero/n8n-nodes-polarion/main/docs/media/demo.jpg)](https://github.com/Jonasdero/n8n-nodes-polarion/blob/main/docs/media/demo.mp4)
+
 [Installation](#installation) · [Operations](#operations) · [Credentials](#credentials) · [Compatibility](#compatibility) · [Usage](#usage) · [Troubleshooting](#troubleshooting) · [Development](#development) · [Resources](#resources) · [Version history](#version-history)
 
 ## Installation
