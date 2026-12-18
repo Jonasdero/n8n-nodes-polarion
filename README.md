@@ -228,7 +228,7 @@ The trigger polls. It is best effort:
 
 ### Example workflows
 
-[examples/failed-test-runs-to-github-and-slack.json](examples/failed-test-runs-to-github-and-slack.json) is a complete workflow to import into n8n: **Polarion Trigger** (Watch: Test Runs, query `status:failed`) → **Test Record → Get Many** → **Filter** (result `failed`) → **Remove Duplicates** (test cases of this test run reported before) → **GitHub** issue for each failed test case → **Hyperlink → Add** with the issue URL on the test case → **Slack** summary. Sticky notes in the workflow describe the setup.
+[examples/ai-triage-failed-tests-to-github-and-slack.json](examples/ai-triage-failed-tests-to-github-and-slack.json) is a complete workflow to import into n8n: **Polarion Trigger** (Watch: Test Runs, query `status:failed`) → **Test Record → Get Many** → **Filter** (result `failed`) → **Remove Duplicates** (test cases of this test run reported before) → **Work Item → Get** for the test case → an **AI Agent** with the Polarion tool (test steps, work items, linked work items) sorts each failure into product bug, test problem or environment → a product bug becomes a **GitHub** issue and a **Hyperlink → Add** on the test case; the other failures become a **Comment → Create** on the test run → one **Slack** summary. Sticky notes in the workflow describe the setup.
 
 More ideas:
 
