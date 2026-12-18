@@ -70,6 +70,65 @@ export function newChanges(
 	return { emit, seen: keep };
 }
 
+/** Items whose last field value the trigger keeps; the oldest drop out first and count as not seen */
+export const MAX_VALUES = 20_000;
+
+/** Value of a field as text: an attribute, else the IDs of a relationship such as assignee */
+function fieldText(item: IDataObject, field: string): string | null {
+	const attributes = (item.attributes as IDataObject | undefined) ?? {};
+	let value: unknown = attributes[field];
+	if (value === undefined) {
+		const relationship = (item.relationships as IDataObject | undefined)?.[field] as
+			IDataObject | undefined;
+		const data = relationship?.data;
+		value = Array.isArray(data)
+			? data.map((d) => (d as IDataObject).id)
+			: (data as IDataObject | undefined)?.id;
+	}
+	if (value === undefined || value === null) return null;
+	return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+export interface FieldChange {
+	field: string;
+	/** Null when the trigger did not see the item before, or the field was empty */
+	from: string | null;
+	to: string | null;
+}
+
+/**
+ * Changes in which `field` changed, to `changedTo` when it is set, and the last values to keep. Polarion has no
+ * history of field values in its REST API, so the trigger compares with the value it saw last. An item that it did
+ * not see yet counts as changed: no change is missed, but such an item can start the workflow once without a real
+ * change of the field.
+ */
+export function fieldChanges(
+	items: IDataObject[],
+	values: Record<string, string | null>,
+	field: string,
+	changedTo: string,
+): {
+	emit: Array<{ item: IDataObject; change: FieldChange }>;
+	values: Record<string, string | null>;
+} {
+	const next = { ...values };
+	const emit: Array<{ item: IDataObject; change: FieldChange }> = [];
+	for (const item of items) {
+		const id = item.id as string;
+		const known = id in next;
+		const from = known ? next[id] : null;
+		const to = fieldText(item, field);
+		// Delete first: the key moves to the end, so the least recently changed items drop out first
+		delete next[id];
+		next[id] = to;
+		if ((known && from === to) || (changedTo !== '' && to !== changedTo)) continue;
+		emit.push({ item, change: { field, from, to } });
+	}
+	const ids = Object.keys(next);
+	for (const id of ids.slice(0, Math.max(0, ids.length - MAX_VALUES))) delete next[id];
+	return { emit, values: next };
+}
+
 /** A window that one poll could not read to the end */
 interface Backlog {
 	/** List and query of the backlog: after a change of the parameters, the page numbers do not fit */
@@ -91,7 +150,17 @@ interface PollState {
 	checkpoint?: string;
 	seen?: string[];
 	backlog?: Backlog;
+	/** Field that `values` belongs to */
+	field?: string;
+	/** Last value of the field per item ID, least recently changed first */
+	values?: Record<string, string | null>;
 }
+
+const WATCH: Record<string, { type: string; since?: string }> = {
+	workItem: { type: 'workitems' },
+	testRun: { type: 'testruns', since: '2310' },
+	document: { type: 'documents', since: '2512' },
+};
 
 export class PolarionTrigger implements INodeType {
 	description: INodeTypeDescription = {
@@ -101,9 +170,9 @@ export class PolarionTrigger implements INodeType {
 		group: ['trigger'],
 		version: 1,
 		description:
-			'Starts the workflow when work items or test runs in a Polarion project are created or updated',
+			'Starts the workflow when work items, test runs or documents in a Polarion project are created or updated',
 		subtitle:
-			'={{$parameter["watch"] === "testRun" ? "Test run created or updated" : "Work item created or updated"}}',
+			'={{({ testRun: "Test run", document: "Document" })[$parameter["watch"]] ?? "Work item"}} created or updated',
 		defaults: { name: 'Polarion Trigger' },
 		polling: true,
 		inputs: [],
@@ -112,7 +181,7 @@ export class PolarionTrigger implements INodeType {
 		properties: [
 			{
 				displayName:
-					'Polls Polarion for work items or test runs whose Updated date is in the poll window. Best effort: see the README for limits, for example deleted items do not start the workflow.',
+					'Polls Polarion for work items, test runs or documents whose Updated date is in the poll window. Best effort: see the README for limits, for example deleted items do not start the workflow.',
 				name: 'notice',
 				type: 'notice',
 				default: '',
@@ -131,6 +200,11 @@ export class PolarionTrigger implements INodeType {
 						value: 'testRun',
 						description:
 							'For example a test run whose status changed. Needs Polarion 2310 or later.',
+					},
+					{
+						name: 'Documents',
+						value: 'document',
+						description: 'Documents of all spaces of the project. Needs Polarion 2512 or later.',
 					},
 				],
 				default: 'workItem',
@@ -156,7 +230,42 @@ export class PolarionTrigger implements INodeType {
 						default: '',
 						placeholder: 'type:requirement',
 						description:
-							'Only work items or test runs that match this Polarion query, for example status:passed for test runs. Empty: all.',
+							'Only work items, test runs or documents that match this Polarion query, for example status:passed for test runs. Empty: all.',
+					},
+					{
+						displayName: 'Only When Field Changes',
+						name: 'onlyWhenFieldChanges',
+						type: 'fixedCollection',
+						default: {},
+						description:
+							'Start the workflow only when this field changes. The output has change.from and change.to. Polarion keeps no history of field values in its REST API, so the trigger compares with the value it saw last. For an item that it did not see since activation, change.from is null.',
+						options: [
+							{
+								displayName: 'Change',
+								name: 'change',
+								values: [
+									{
+										displayName: 'Field ID',
+										name: 'field',
+										type: 'string',
+										default: 'status',
+										required: true,
+										placeholder: 'status',
+										description:
+											'ID of a standard or custom field, for example status, priority, assignee or the ID of a custom field',
+									},
+									{
+										displayName: 'Changed To',
+										name: 'changedTo',
+										type: 'string',
+										default: '',
+										placeholder: 'done',
+										description:
+											'Only when the new value is this ID, for example done. Empty: any change of the field.',
+									},
+								],
+							},
+						],
 					},
 					{
 						displayName: 'Overlap (Minutes)',
@@ -180,18 +289,26 @@ export class PolarionTrigger implements INodeType {
 		const options = this.getNodeParameter('options', {}) as {
 			query?: string;
 			overlapMinutes?: number;
+			onlyWhenFieldChanges?: { change?: { field?: string; changedTo?: string } };
 		};
+		const field = options.onlyWhenFieldChanges?.change?.field?.trim() ?? '';
+		const changedTo = options.onlyWhenFieldChanges?.change?.changedTo?.trim() ?? '';
 		const userQuery = options.query ?? '';
 		const overlap = (options.overlapMinutes ?? 5) * 60_000;
 		const simple = this.getNodeParameter('simplify', true) as boolean;
-		const testRuns = this.getNodeParameter('watch', 'workItem') === 'testRun';
-		const path = `/projects/${seg(project)}/${testRuns ? 'testruns' : 'workitems'}`;
-		const since = testRuns ? '2310' : undefined;
+		const { type, since } =
+			WATCH[this.getNodeParameter('watch', 'workItem') as string] ?? WATCH.workItem;
+		const path = `/projects/${seg(project)}/${type}`;
 		// Newest first (`~` is descending in Polarion), so reading can stop at the first page older than the window
-		const qs = { [`fields[${testRuns ? 'testruns' : 'workitems'}]`]: '@all', sort: '~updated' };
+		const qs = { [`fields[${type}]`]: '@all', sort: '~updated' };
 		const now = new Date();
-		const shape = (items: IDataObject[]) =>
-			this.helpers.returnJsonArray(simple ? items.map(simplify) : items);
+		const shape = (items: IDataObject[], changes?: FieldChange[]) =>
+			this.helpers.returnJsonArray(
+				items.map((item, index) => {
+					const json = simple ? simplify(item) : item;
+					return changes ? { ...json, change: changes[index] as unknown as IDataObject } : json;
+				}),
+			);
 
 		if (this.getMode() === 'manual') {
 			// Sample for the editor: the latest changes, without touching the checkpoint
@@ -203,7 +320,11 @@ export class PolarionTrigger implements INodeType {
 				undefined,
 				since,
 			);
-			return items.length ? [shape(items)] : null;
+			if (!items.length) return null;
+			if (!field) return [shape(items)];
+			// The sample has no earlier value: change.to is the current value
+			const changes = items.map((item) => fieldChanges([item], {}, field, '').emit[0].change);
+			return [shape(items, changes)];
 		}
 
 		if (!state.checkpoint) {
@@ -338,6 +459,26 @@ export class PolarionTrigger implements INodeType {
 		// Only after the pages were read: a failed page leaves the state where it was
 		const { emit, seen } = newChanges(items, state.seen ?? [], from, new Date(to - overlap));
 		state.seen = seen;
+		let output: INodeExecutionData[];
+		if (field) {
+			// Values of another field do not fit
+			const changed = fieldChanges(
+				emit,
+				state.field === field ? (state.values ?? {}) : {},
+				field,
+				changedTo,
+			);
+			state.field = field;
+			state.values = changed.values;
+			output = shape(
+				changed.emit.map((e) => e.item),
+				changed.emit.map((e) => e.change),
+			);
+		} else {
+			delete state.field;
+			delete state.values;
+			output = shape(emit);
+		}
 		if (done) {
 			state.checkpoint = window.to;
 			delete state.backlog;
@@ -350,6 +491,6 @@ export class PolarionTrigger implements INodeType {
 				lowKeys: [...lowKeys],
 			};
 		}
-		return emit.length ? [shape(emit)] : null;
+		return output.length ? [output] : null;
 	}
 }

@@ -49,7 +49,12 @@ For an endpoint without an operation here, for example work records, use the **H
 
 **Polarion Trigger**
 
-Starts the workflow when a work item or a test run in a project is created or changed. Optional: only items that match a Polarion query, for example `type:defect AND severity:critical` for work items or `status:failed` for test runs. Test runs need Polarion 2310 or later. See [Trigger limits](#trigger-limits).
+Starts the workflow when a work item, a test run or a document in a project is created or changed. Test runs need Polarion 2310 or later, documents 2512 or later. Options:
+
+- **Query:** only items that match a Polarion query, for example `type:defect AND severity:critical` for work items or `status:failed` for test runs.
+- **Only When Field Changes:** only when one field changes, for example **Field ID** `status` and **Changed To** `done`. The field can be a standard or a custom field. The output has `change.field`, `change.from` and `change.to`.
+
+See [Trigger limits](#trigger-limits).
 
 ## Credentials
 
@@ -225,6 +230,7 @@ The trigger polls. It is best effort:
 - One poll reads up to 10,000 changes. After 30 seconds it starts no new page request. A larger backlog, for example after a bulk change or a long stop of the workflow, continues in the next polls. Each poll emits its part, the newest part first, oldest first inside the part. When you change the project, **Watch** or the query during a backlog, the trigger reads the backlog again from its start, and a change can start the workflow twice.
 - The clocks of n8n and Polarion must be correct. A difference larger than the overlap can lose changes.
 - **Fetch Test Event** in the editor returns up to five recently changed work items.
+- **Only When Field Changes:** the REST API of Polarion has no history of field values. The trigger compares with the value that it saw last, and keeps the values of the 20,000 most recently changed items. An item that the trigger did not see since you published the workflow, or that dropped out of these 20,000, starts the workflow on its next change with `change.from` null, when the new value matches **Changed To**. So no change is missed, but such an item can start the workflow once without a real change of the field. A field that changes and changes back between two polls does not start the workflow. When you change **Field ID**, the trigger starts again without values. The trigger saves the values with the workflow: a long text field such as `description` makes the saved state large.
 
 ### Example workflows
 
