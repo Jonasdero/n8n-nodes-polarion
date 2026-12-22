@@ -27,7 +27,7 @@ The **Polarion** node has two selectors: **Resource** and **Operation**. It runs
 | Field               | Applies to                                                    | Description                                                                                                                                                                                            |
 | ------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Project (`project`) | all resources                                                 | Required. Select it from the list or give its ID.                                                                                                                                                      |
-| Return All, Limit   | every Get Many                                                | Return All is off by default. Limit has the default 50.                                                                                                                                                |
+| Return All, Limit   | every Get Many except Hyperlink and Test Step                 | Return All is off by default. Limit has the default 50.                                                                                                                                                |
 | Query               | Get Many of work items, users, documents, test runs and plans | A Polarion query in Lucene syntax, as in the search field of Polarion. Empty: everything in the project. Field names: `query` (work items), `userQuery`, `documentQuery`, `testRunQuery`, `planQuery`. |
 | Output (`output`)   | read operations, Work Item Create and Update                  | See [Output](#output).                                                                                                                                                                                 |
 | Fields (`fields`)   | Output **Selected Fields**                                    | Required then. Comma-separated field names, for example `title,status,assignee`. Relationships count as fields.                                                                                        |
@@ -36,7 +36,9 @@ Every list in the editor also accepts an ID or an expression.
 
 ### IDs
 
-Work item IDs work with or without the project: `WI-123` or `MyProject/WI-123`. A work item ID with another project fails. IDs are case-sensitive. Only the target of Linked Work Item Create can be in another project: enter `OtherProject/WI-456`.
+Work item IDs work with or without the project: `WI-123` or `MyProject/WI-123`. A work item ID with another project fails. IDs are case-sensitive. Three fields also take work items of another project: the target of Linked Work Item Create, the test case of a test record, and the work items of a plan. Enter `OtherProject/WI-456`.
+
+The selection fields have these names: Work Item `workItemId`, Test Run `testRunId`, Plan `planId`, User `userId` (in Approval `approverId`), Space `space`, Document `documentName`. In Test Step, the Test Case is `workItemId`.
 
 ### Output
 
@@ -167,7 +169,7 @@ Hyperlinks connect a work item to a URL, for example an issue in another tool.
 | Get Many  | Project, **Work Item**                    |
 | Remove    | Project, **Work Item**, **URL**, Role     |
 
-Add returns the hyperlink and does nothing when the work item already has the URL with this role. In Remove, an empty **Role** removes the URL with every role. Polarion has no operation for one hyperlink, so the node reads the list, changes it and writes it back. It reads again just before the write and starts over when someone else changed the data, up to three tries.
+**URL** is `hyperlinkUri` and **Role** is `hyperlinkRole`. Add returns the hyperlink and does nothing when the work item already has the URL with this role. In Remove, an empty **Role** removes the URL with every role. Polarion has no operation for one hyperlink, so the node reads the list, changes it and writes it back. It reads again just before the write and starts over when someone else changed the data, up to three tries.
 
 ## Approval
 
