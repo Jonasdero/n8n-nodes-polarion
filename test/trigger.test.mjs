@@ -7,6 +7,7 @@ import {
 	newChanges,
 	pollQuery,
 	PolarionTrigger,
+	queriesField,
 } from '../dist/nodes/PolarionTrigger/PolarionTrigger.node.js';
 
 const item = (id, updated) => ({ id, attributes: { updated } });
@@ -419,4 +420,98 @@ test('watches documents with the document list of the project', async () => {
 	await new PolarionTrigger().poll.call(ctx);
 	assert.match(paths[0][0], /\/projects\/P\/documents$/);
 	assert.deepEqual(paths[0].slice(1), ['@all', '~updated']);
+});
+
+/** A server and a trigger with Simplify on and these options */
+function fieldServer(list, options) {
+	const ctx = pagedServer(list);
+	ctx.getNodeParameter = (name, fallback) =>
+		({ project: 'P', simplify: true, options })[name] ?? fallback;
+	return ctx;
+}
+
+test('field change: a query with the watched field is an error, because changes outside the query are not seen', async () => {
+	const change = { field: 'status', changedTo: 'done' };
+	const poll = (query) =>
+		new PolarionTrigger().poll.call(fieldServer([], { query, onlyWhenFieldChanges: { change } }));
+	await assert.rejects(poll('type:defect AND status:done'), /must not contain the field status/);
+	assert.equal(await poll('type:defect AND severity:critical'), null);
+});
+
+test('finds the watched field in a query, but no other field with a similar name', () => {
+	for (const query of [
+		'status:done',
+		'NOT status:(a OR b)',
+		'(status:done)',
+		'-status : done',
+		'HAS_VALUE:status',
+		'type:task AND HAS_VALUE:("status")',
+		"SQL:(select item.C_URI from WORKITEM item where item.C_STATUS = 'done')",
+	])
+		assert.ok(queriesField(query, 'status'), query);
+	assert.ok(queriesField('assignee.id:u1', 'assignee'));
+	for (const query of [
+		'',
+		'substatus:done',
+		'status_2:x',
+		'title:status',
+		'my.status:done',
+		'my-status:done',
+		'title:"Reset status:done"',
+		'title:"SQL: status"',
+		'HAS_VALUE:status_2',
+	])
+		assert.ok(!queriesField(query, 'status'), query);
+});
+
+test('field change: Changed To matches a value that is added to a list', () => {
+	const assigned = (...ids) => ({
+		id: 'P/WI-1',
+		attributes: {},
+		relationships: { assignee: { data: ids.map((id) => ({ type: 'users', id })) } },
+	});
+	const starts = (before, after, to) =>
+		fieldChanges(
+			[assigned(...after)],
+			fieldChanges([assigned(...before)], {}, 'assignee', to).values,
+			'assignee',
+			to,
+		).emit.length;
+	assert.equal(starts([], ['u1'], 'u1'), 1);
+	assert.equal(starts(['u2'], ['u2', 'u1'], 'u1'), 1);
+	assert.equal(starts(['u1'], ['u1', 'u2'], 'u1'), 0);
+	assert.equal(starts(['u1'], ['u2'], 'u1'), 0);
+	assert.equal(starts([], ['u10'], 'u1'), 0);
+	// The same users in another order are no change
+	assert.equal(starts(['u1', 'u2'], ['u2', 'u1'], ''), 0);
+});
+
+test('field change: the option without a field is an error', async () => {
+	for (const onlyWhenFieldChanges of [{}, { change: { field: ' ' } }]) {
+		const ctx = pagedServer([]);
+		ctx.getNodeParameter = (name, fallback) =>
+			({ project: 'P', simplify: true, options: { onlyWhenFieldChanges } })[name] ?? fallback;
+		await assert.rejects(new PolarionTrigger().poll.call(ctx), /Field ID/);
+	}
+});
+
+test('field change: another Field ID starts without the values of the old field', async () => {
+	const updated = new Date(Date.now() - 1000).toISOString();
+	const list = [{ id: 'P/WI-1', attributes: { status: 'high', priority: 'high', updated } }];
+	const options = { onlyWhenFieldChanges: { change: { field: 'priority', changedTo: '' } } };
+	const ctx = fieldServer(list, options);
+	Object.assign(ctx.staticData, { field: 'status', values: { 'P/WI-1': 'high' } });
+	const result = await new PolarionTrigger().poll.call(ctx);
+	assert.deepEqual(result[0][0].json.change, { field: 'priority', from: null, to: 'high' });
+});
+
+test('field change: the manual sample has the change, and a custom field named change stays', async () => {
+	const updated = new Date(Date.now() - 1000).toISOString();
+	const list = [{ id: 'P/WI-1', attributes: { status: 'open', change: 'CR-7', updated } }];
+	const options = { onlyWhenFieldChanges: { change: { field: 'status', changedTo: 'done' } } };
+	const ctx = fieldServer(list, options);
+	ctx.getMode = () => 'manual';
+	const { json } = (await new PolarionTrigger().poll.call(ctx))[0][0];
+	assert.deepEqual(json.change, { field: 'status', from: null, to: 'open' });
+	assert.equal(json.attribute_change, 'CR-7');
 });

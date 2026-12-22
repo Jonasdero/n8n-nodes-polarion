@@ -70,23 +70,26 @@ export function newChanges(
 	return { emit, seen: keep };
 }
 
-/** Items whose last field value the trigger keeps; the oldest drop out first and count as not seen */
+/** Items whose last field value the trigger keeps; those it read longest ago drop out first and count as not seen */
 export const MAX_VALUES = 20_000;
 
-/** Value of a field as text: an attribute, else the IDs of a relationship such as assignee */
-function fieldText(item: IDataObject, field: string): string | null {
+/** Value of a field: an attribute, else the IDs of a relationship such as assignee */
+function fieldValue(item: IDataObject, field: string): unknown {
 	const attributes = (item.attributes as IDataObject | undefined) ?? {};
-	let value: unknown = attributes[field];
-	if (value === undefined) {
-		const relationship = (item.relationships as IDataObject | undefined)?.[field] as
-			IDataObject | undefined;
-		const data = relationship?.data;
-		value = Array.isArray(data)
-			? data.map((d) => (d as IDataObject).id)
-			: (data as IDataObject | undefined)?.id;
-	}
+	if (attributes[field] !== undefined) return attributes[field];
+	const relationship = (item.relationships as IDataObject | undefined)?.[field] as
+		IDataObject | undefined;
+	const data = relationship?.data;
+	return Array.isArray(data)
+		? data.map((d) => (d as IDataObject).id)
+		: (data as IDataObject | undefined)?.id;
+}
+
+/** Text to keep and compare; a list is sorted, because another order is no change */
+function valueText(value: unknown): string | null {
 	if (value === undefined || value === null) return null;
-	return typeof value === 'string' ? value : JSON.stringify(value);
+	if (typeof value === 'string') return value;
+	return JSON.stringify(Array.isArray(value) ? [...value].sort() : value);
 }
 
 export interface FieldChange {
@@ -97,10 +100,10 @@ export interface FieldChange {
 }
 
 /**
- * Changes in which `field` changed, to `changedTo` when it is set, and the last values to keep. Polarion has no
+ * Changes in which `field` changed, to `changedTo` when it is set, and the last values to keep. In a field with a
+ * list, such as assignee, `changedTo` matches when it is new in the list. Polarion has no
  * history of field values in its REST API, so the trigger compares with the value it saw last. An item that it did
- * not see yet counts as changed: no change is missed, but such an item can start the workflow once without a real
- * change of the field.
+ * not see yet counts as changed, so such an item can start the workflow once without a real change of the field.
  */
 export function fieldChanges(
 	items: IDataObject[],
@@ -117,16 +120,32 @@ export function fieldChanges(
 		const id = item.id as string;
 		const known = id in next;
 		const from = known ? next[id] : null;
-		const to = fieldText(item, field);
-		// Delete first: the key moves to the end, so the least recently changed items drop out first
+		const value = fieldValue(item, field);
+		const to = valueText(value);
+		const has = (text: string | null) =>
+			Array.isArray(value) ? !!text?.includes(JSON.stringify(changedTo)) : text === changedTo;
+		// Delete first: the key moves to the end, so the items read longest ago drop out first
 		delete next[id];
 		next[id] = to;
-		if ((known && from === to) || (changedTo !== '' && to !== changedTo)) continue;
+		if ((known && from === to) || (changedTo !== '' && (!has(to) || has(from)))) continue;
 		emit.push({ item, change: { field, from, to } });
 	}
 	const ids = Object.keys(next);
 	for (const id of ids.slice(0, Math.max(0, ids.length - MAX_VALUES))) delete next[id];
 	return { emit, values: next };
+}
+
+/**
+ * Whether a Polarion query names the field, for example status:done, assignee.id:u1, HAS_VALUE:status or the column
+ * C_STATUS in SQL. An SQL query can reach the field in other ways, such as a join, which this does not find.
+ */
+export function queriesField(query: string, field: string): boolean {
+	const name = field.replace(/[^\w]/g, '\\$&');
+	// A quoted text can contain the name and a colon
+	const unquoted = query.replace(/"(\\.|[^"\\])*"/g, '""');
+	if (/\bSQL\s*:/.test(unquoted) && new RegExp(`\\b(C_)?${name}\\b`, 'i').test(query)) return true;
+	if (new RegExp(`\\bHAS_VALUE\\s*:[\\s("]*${name}(?![\\w-])`).test(query)) return true;
+	return new RegExp(`(?<![\\w.]|\\w-)${name}(\\.\\w+)*\\s*:`).test(unquoted);
 }
 
 /** A window that one poll could not read to the end */
@@ -152,7 +171,7 @@ interface PollState {
 	backlog?: Backlog;
 	/** Field that `values` belongs to */
 	field?: string;
-	/** Last value of the field per item ID, least recently changed first */
+	/** Last value of the field per item ID, read longest ago first */
 	values?: Record<string, string | null>;
 }
 
@@ -230,15 +249,15 @@ export class PolarionTrigger implements INodeType {
 						default: '',
 						placeholder: 'type:requirement',
 						description:
-							'Only work items, test runs or documents that match this Polarion query, for example status:passed for test runs. Empty: all.',
+							'Only work items, test runs or documents that match this Polarion query, for example type:requirement. Empty: all.',
 					},
 					{
 						displayName: 'Only When Field Changes',
 						name: 'onlyWhenFieldChanges',
 						type: 'fixedCollection',
-						default: {},
+						default: { change: { field: 'status', changedTo: '' } },
 						description:
-							'Start the workflow only when this field changes. The output has change.from and change.to. Polarion keeps no history of field values in its REST API, so the trigger compares with the value it saw last. For an item that it did not see since activation, change.from is null.',
+							'Start the workflow only when this field changes. The output has change.from and change.to. Polarion keeps no history of field values in its REST API, so the trigger compares with the value it saw last. For an item that it did not see since activation, change.from is null. The Query must not contain this field.',
 						options: [
 							{
 								displayName: 'Change',
@@ -261,7 +280,7 @@ export class PolarionTrigger implements INodeType {
 										default: '',
 										placeholder: 'done',
 										description:
-											'Only when the new value is this ID, for example done. Empty: any change of the field.',
+											'Only when the new value is this ID, for example done. In a field with several values, such as assignee: when this ID is added. Empty: any change of the field.',
 									},
 								],
 							},
@@ -293,7 +312,23 @@ export class PolarionTrigger implements INodeType {
 		};
 		const field = options.onlyWhenFieldChanges?.change?.field?.trim() ?? '';
 		const changedTo = options.onlyWhenFieldChanges?.change?.changedTo?.trim() ?? '';
+		if (options.onlyWhenFieldChanges && !field) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'Only When Field Changes needs a Field ID, for example status',
+			);
+		}
 		const userQuery = options.query ?? '';
+		// The trigger does not see an item outside the query: a value that comes back would look unchanged
+		if (field && queriesField(userQuery, field)) {
+			throw new NodeOperationError(
+				this.getNode(),
+				`The Query must not contain the field ${field} of Only When Field Changes`,
+				{
+					description: `The trigger would miss changes of ${field} while an item is outside the query. Remove ${field} from the Query, and set the value in Changed To.`,
+				},
+			);
+		}
 		const overlap = (options.overlapMinutes ?? 5) * 60_000;
 		const simple = this.getNodeParameter('simplify', true) as boolean;
 		const { type, since } =
@@ -306,7 +341,10 @@ export class PolarionTrigger implements INodeType {
 			this.helpers.returnJsonArray(
 				items.map((item, index) => {
 					const json = simple ? simplify(item) : item;
-					return changes ? { ...json, change: changes[index] as unknown as IDataObject } : json;
+					if (!changes) return json;
+					// A custom field can have the ID change
+					const own = 'change' in json ? { attribute_change: json.change } : {};
+					return { ...json, ...own, change: changes[index] as unknown as IDataObject };
 				}),
 			);
 

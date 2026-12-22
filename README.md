@@ -187,12 +187,12 @@ The read operations and Work Item Create and Update have the option **Output**:
 
 The simplified object has these keys:
 
-| Key                | Value                                                                                                                   |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `id`               | the full ID, for example `MyProject/WI-123`                                                                             |
-| each attribute     | as Polarion sends it, for example `title`, `status`, `updated`, `description`                                           |
-| `attribute_<name>` | an attribute named `id` or `relationships` whose value differs from the key above, for example `attribute_id: "WI-123"` |
-| `relationships`    | for each relationship, the ID of the related resource, or a list of IDs                                                 |
+| Key                | Value                                                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | the full ID, for example `MyProject/WI-123`                                                                                                                                                          |
+| each attribute     | as Polarion sends it, for example `title`, `status`, `updated`, `description`                                                                                                                        |
+| `attribute_<name>` | an attribute named `id` or `relationships` whose value differs from the key above, for example `attribute_id: "WI-123"`. In the trigger with **Only When Field Changes** also a field named `change` |
+| `relationships`    | for each relationship, the ID of the related resource, or a list of IDs                                                                                                                              |
 
 Work Item Create reads the new work item and returns it in the selected output. Comment Create, Linked Work Item Create and Document Part Create return the resource that Polarion sends back: its type and full ID. Linked Work Item Delete returns `{"deleted": true, "id": "<project>/<work item>/<role>/<target project>/<target>"}`. Document Create, Update and Import From Word, and Document Part Move return the document or part, read again after the change.
 
@@ -229,8 +229,15 @@ The trigger polls. It is best effort:
 - Polarion sends the list in pages. When work items are deleted or stop matching your query while the trigger reads the pages, the other work items move up. The trigger sees this in the number of items that Polarion sends with each page (`meta.totalCount`) and reads the pages again from where the moved items are now. When the number grows, the trigger takes the new items as new changes on top of the list and skips forward. Items with the same Updated time keep their order between two page requests only if Polarion sorts them the same way each time.
 - One poll reads up to 10,000 changes. After 30 seconds it starts no new page request. A larger backlog, for example after a bulk change or a long stop of the workflow, continues in the next polls. Each poll emits its part, the newest part first, oldest first inside the part. When you change the project, **Watch** or the query during a backlog, the trigger reads the backlog again from its start, and a change can start the workflow twice.
 - The clocks of n8n and Polarion must be correct. A difference larger than the overlap can lose changes.
-- **Fetch Test Event** in the editor returns up to five recently changed work items.
-- **Only When Field Changes:** the REST API of Polarion has no history of field values. The trigger compares with the value that it saw last, and keeps the values of the 20,000 most recently changed items. An item that the trigger did not see since you published the workflow, or that dropped out of these 20,000, starts the workflow on its next change with `change.from` null, when the new value matches **Changed To**. So no change is missed, but such an item can start the workflow once without a real change of the field. A field that changes and changes back between two polls does not start the workflow. When you change **Field ID**, the trigger starts again without values. The trigger saves the values with the workflow: a long text field such as `description` makes the saved state large.
+- **Fetch Test Event** in the editor returns up to five recently changed items that match the query. It is a sample: **Changed To** does not filter it, and `change.from` is null. When `change.to` is null for every item, check the **Field ID**.
+- **Only When Field Changes:** the REST API of Polarion has no history of field values. The trigger compares with the value that it saw last.
+  - An item that the trigger did not see since you published the workflow starts the workflow on its next change with `change.from` null, when the new value matches **Changed To**. Such an item can start the workflow once without a real change of the field.
+  - The trigger sees only the value at the time of the poll. A field that changes and changes back between two polls does not start the workflow. A field that goes from open to done and then to closed between two polls does not match **Changed To** `done`.
+  - The trigger does not see an item while it is outside the **Query**. So the query must not contain the watched field. The trigger stops with an error when it finds the field in the query, but it cannot check every SQL query. An SQL query must not contain the field name at all, also not in a text. Set the value in **Changed To**. When the field of an item changes and changes back while the item is outside the query for another reason, the trigger does not start the workflow.
+  - In a field with several values, such as `assignee`, **Changed To** matches when the ID is added. `change.from` and `change.to` are then lists as JSON text, for example `["u1","u2"]`.
+  - The trigger keeps the values of the 20,000 items that it read last. An item that dropped out counts as not seen. When you change **Field ID**, the trigger starts again without values.
+  - n8n saves the values with the workflow when the trigger starts it. After a restart of n8n, the trigger continues with the values of the last start. A change that it compares with an older value can then be missed.
+  - Use fields with short values. 20,000 long texts of 5 kB, for example of `description`, make the saved state about 100 MB large.
 
 ### Example workflows
 
