@@ -39,7 +39,7 @@ Steps:
 
 Rules: [Create templates](https://docs.n8n.io/contribute/create-templates) and [submission guidelines](https://docs.n8n.io/contribute/create-templates/submission-guidelines).
 
-The template is [examples/failed-test-runs-to-github-and-slack.json](../examples/failed-test-runs-to-github-and-slack.json). It has:
+The template is [examples/ai-triage-failed-tests-to-github-and-slack.json](../examples/ai-triage-failed-tests-to-github-and-slack.json). It has:
 
 - an overview sticky note with How it works, Setup and Customization,
 - a section note for each group of nodes,
@@ -49,7 +49,7 @@ The template is [examples/failed-test-runs-to-github-and-slack.json](../examples
 Steps:
 
 1. Publish the package version that the note names.
-2. Import the JSON into a fresh n8n workflow. Follow the setup note with a test Polarion server, a test repository and a test Slack channel, and run the whole workflow once with a failed test run. Then edit the test run and check that the workflow opens no second issue.
+2. Import the JSON into a fresh n8n workflow. Follow the setup note with a test Polarion server, a test repository and a test Slack channel, and select an OpenAI credential, and run the whole workflow once with a failed test run. Check one failure of each category: a product bug opens an issue, a test problem adds a comment to the test run. Then edit the test run and check that the workflow opens no second issue.
 3. Take a screenshot of the workflow. The guidelines ask for an image of a workflow with community nodes; the form has no field for it, so keep it for the review.
 4. Sign in at <https://creators.n8n.io/login>, select **Share new template**, upload the JSON, keep the pricing **Free** and agree to the terms. n8n runs an AI check, then a human review. The portal writes the title and description.
 5. A template with an unverified community node works only on self-hosted n8n. Submit it after the node is verified, or say in the submission that it needs self-hosted n8n.

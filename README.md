@@ -1,22 +1,59 @@
 # n8n-nodes-polarion
 
-This is an n8n community node. It lets you use [Siemens Polarion ALM](https://polarion.plm.automation.siemens.com/) in your n8n workflows.
+This is the n8n community node for [Siemens Polarion ALM](https://polarion.plm.automation.siemens.com/). It adds two nodes to [n8n](https://n8n.io/): the **Polarion** node reads, creates, updates and deletes work items, comments, links, documents, test runs, approvals, test steps and plans through the Polarion REST API, and the **Polarion Trigger** node starts a workflow when a work item or a test run changes. The Polarion node also works as a tool of the n8n AI Agent node.
 
-Polarion is an application lifecycle management system for requirements, tests, defects and documents. The nodes use the Polarion REST API.
-
-[n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/sustainable-use-license/) workflow automation platform.
+Polarion is an application lifecycle management system for requirements, tests, defects and documents. n8n is a [fair-code licensed](https://docs.n8n.io/sustainable-use-license/) workflow automation platform.
 
 **Demo video (2.5 minutes):** install from npm, a credential with a connection test, Work Item Create, Update and Get Many, and an AI Agent that uses the Polarion node as a tool. Select the image to play the video.
 
 [![The AI Agent gets a work item with the Polarion tool](https://raw.githubusercontent.com/Jonasdero/n8n-nodes-polarion/main/docs/media/demo.jpg)](https://github.com/Jonasdero/n8n-nodes-polarion/blob/main/docs/media/demo.mp4)
 
-[Installation](#installation) · [Operations](#operations) · [Credentials](#credentials) · [Compatibility](#compatibility) · [Usage](#usage) · [Troubleshooting](#troubleshooting) · [Development](#development) · [Resources](#resources) · [Version history](#version-history)
+[Installation](#installation) · [Credentials](#credentials) · [Quick start](#quick-start) · [Operations](#operations) · [Compatibility](#compatibility) · [Usage](#usage) · [Troubleshooting](#troubleshooting) · [Development](#development) · [Resources](#resources) · [Version history](#version-history)
 
 ## Installation
 
-Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) in the n8n community nodes documentation. The package name is `n8n-nodes-polarion`.
+The npm package is `n8n-nodes-polarion`.
+
+In a self-hosted n8n, install it in the editor:
+
+1. Open **Settings → Community Nodes**.
+2. Select **Install**.
+3. Enter `n8n-nodes-polarion`.
+4. Select the checkbox that accepts the risk of community nodes, then select **Install**.
+
+The **Polarion** and **Polarion Trigger** nodes then show in the nodes panel. To install from a shell instead, run `npm install n8n-nodes-polarion` in the `~/.n8n/nodes` folder of your n8n and restart n8n. The [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) of n8n has the details, also for n8n Cloud, which installs only verified community nodes.
 
 n8n must reach Polarion over the network. n8n Cloud cannot reach a Polarion in a company network. In that case, run n8n in the same network.
+
+## Credentials
+
+1. Make sure that the REST API and personal access tokens are enabled in Polarion. In `polarion.properties`, the administrator sets:
+
+   ```properties
+   com.siemens.polarion.rest.enabled=true
+   com.siemens.polarion.security.restApiToken.enabled=true
+   ```
+
+2. In Polarion, open **My Account → Personal Access Token** and create a token. The node can do what the Polarion user of the token can do. Use a user with only the permissions your workflow needs.
+3. In n8n, create a **Polarion API** credential:
+   - **Polarion URL**: for example `https://polarion.example.com/polarion`. The node also accepts the address without `/polarion` or with `/polarion/rest/v1`.
+   - **Personal Access Token**: the token from step 2.
+   - **Ignore SSL Issues (Insecure)**: leave it off. See [TLS certificates](#tls-certificates).
+4. Save. n8n runs the credential test, which reads one project. In each **Polarion** or **Polarion Trigger** node, select this credential.
+
+### TLS certificates
+
+Polarion in a company network often has a certificate of an internal certificate authority. Add the certificate of the authority to n8n with the environment variable `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. **Ignore SSL Issues (Insecure)** in the credential also works, but then n8n does not check that it talks to your Polarion. Use it for tests only.
+
+## Quick start
+
+1. Add a **Polarion** node to a workflow and select the credential.
+2. Set **Resource** to **Work Item** and **Operation** to **Get Many**.
+3. Select your project in **Project**. The list loads the projects that the token can read.
+4. Type a query, for example `type:defect AND status:open`, into **Query**.
+5. Run the node. Each work item is one output item with `id`, `title`, `status` and the other fields of Polarion.
+
+To start a workflow when a work item changes, use the **Polarion Trigger** node with the same project and query.
 
 ## Operations
 
@@ -41,7 +78,7 @@ n8n must reach Polarion over the network. n8n Cloud cannot reach a Polarion in a
 
 Delete removes the work item from Polarion for good. It returns `{"deleted": true, "id": "<project>/<work item>"}`.
 
-The node is usable as a tool of the n8n AI Agent node.
+The node is usable as a tool of the n8n AI Agent node. [docs/usage.md](docs/usage.md) lists every field of each operation with its name, type and default.
 
 The editor loads choices from Polarion: projects, work items, users, spaces, documents, parts, test runs and plans as lists with search, and work item types, statuses, priorities, severities, assignees, link roles, workflow actions, comments, attachments, document types, document statuses, test run templates, test run statuses, test results, plan templates and hyperlink roles as dropdowns. **Custom Fields** of Work Item Create and Update lists the fields of the work item type with their type and choices. Each list also accepts an ID or an expression. The work item list finds work items whose ID or title starts with the words you type.
 
@@ -49,36 +86,22 @@ For an endpoint without an operation here, for example work records, use the **H
 
 **Polarion Trigger**
 
-Starts the workflow when a work item, a test run or a document in a project is created or changed. Test runs need Polarion 2310 or later, documents 2512 or later. Options:
+Starts the workflow when a work item, a test run or a document in a project is created or changed. Test runs need Polarion 2310 or later, documents 2512 or later. See [Trigger limits](#trigger-limits).
 
-- **Query:** only items that match a Polarion query, for example `type:defect AND severity:critical` for work items or `status:failed` for test runs.
-- **Only When Field Changes:** only when one field changes, for example **Field ID** `status` and **Changed To** `done`. The field can be a standard or a custom field. The output has `change.field`, `change.from` and `change.to`.
+| Field                            | Description                                                                                                                                                                                            |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Project                          | The Polarion project to watch.                                                                                                                                                                         |
+| Watch                            | **Work Items**, **Test Runs** or **Documents**.                                                                                                                                                        |
+| Simplify                         | On by default: a flat object. Off: the JSON:API resource.                                                                                                                                              |
+| Query (option)                   | Only items that match a Polarion query, for example `type:defect AND severity:critical` for work items or `status:failed` for test runs. Empty: all items.                                             |
+| Only When Field Changes (option) | Only when one field changes, for example **Field ID** `status` and **Changed To** `done`. The field can be a standard or a custom field. The output has `change.field`, `change.from` and `change.to`. |
+| Overlap (Minutes)                | Default 5. Each poll also reads this many minutes before the last poll.                                                                                                                                |
 
-See [Trigger limits](#trigger-limits).
-
-## Credentials
-
-1. Make sure that the REST API and personal access tokens are enabled in Polarion. In `polarion.properties`, the administrator sets:
-
-   ```properties
-   com.siemens.polarion.rest.enabled=true
-   com.siemens.polarion.security.restApiToken.enabled=true
-   ```
-
-2. In Polarion, open **My Account → Personal Access Token** and create a token. The node can do what the Polarion user of the token can do. Use a user with only the permissions your workflow needs.
-3. In n8n, create a **Polarion API** credential:
-   - **Polarion URL**: for example `https://polarion.example.com/polarion`. The node also accepts the address without `/polarion` or with `/polarion/rest/v1`.
-   - **Personal Access Token**: the token from step 2.
-
-The credential test reads one project.
-
-### TLS certificates
-
-Polarion in a company network often has a certificate of an internal certificate authority. Add the certificate of the authority to n8n with the environment variable `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. **Ignore SSL Issues (Insecure)** in the credential also works, but then n8n does not check that it talks to your Polarion. Use it for tests only.
+The poll interval is the **Poll Times** setting of the trigger node in n8n.
 
 ## Compatibility
 
-Tested with n8n 2.50. The tests used the first version of each Polarion release. The document operations and attachments were tested with Polarion 2304 and 2612. Test runs, test records, custom fields, approvals, test steps, plans, hyperlinks and the trigger for test runs were tested with Polarion 2612. Updates of a release, such as 2512.2610, were not tested separately.
+Tested with n8n 2.50. The package is built against `n8n-workflow` 2.50.11 and uses n8n nodes API version 1. The tests used the first version of each Polarion release. The document operations and attachments were tested with Polarion 2304 and 2612. Test runs, test records, custom fields, approvals, test steps, plans, hyperlinks and the trigger for test runs were tested with Polarion 2612. Updates of a release, such as 2512.2610, were not tested separately.
 
 | Polarion                                       | Status                                                                           |
 | ---------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -200,7 +223,7 @@ For document parts, comments and links, **Simplified** contains all fields, also
 
 **Workflow actions:** Work Item Update has the field **Workflow Action**, for example Approve. The list shows the actions that the workflow allows for the work item now. An action whose description names fields ("Needs: resolution") fails unless the work item has a value for these fields; set them in the same update.
 
-### Custom fields
+### Custom attributes and relationships (JSON)
 
 Create and Update have fields for type, title, description, status, priority, severity and assignees. Set any other attribute, also a custom field, in **Custom Attributes (JSON)**:
 
@@ -241,7 +264,7 @@ The trigger polls. It is best effort:
 
 ### Example workflows
 
-[examples/failed-test-runs-to-github-and-slack.json](examples/failed-test-runs-to-github-and-slack.json) is a complete workflow to import into n8n: **Polarion Trigger** (Watch: Test Runs, query `status:failed`) → **Test Record → Get Many** → **Filter** (result `failed`) → **Remove Duplicates** (test cases of this test run reported before) → **GitHub** issue for each failed test case → **Hyperlink → Add** with the issue URL on the test case → **Slack** summary. Sticky notes in the workflow describe the setup.
+[examples/ai-triage-failed-tests-to-github-and-slack.json](examples/ai-triage-failed-tests-to-github-and-slack.json) is a complete workflow. To use it, download the file, open **Workflows → Create workflow** in n8n, select the menu **⋯ → Import from File...**, choose the file, and then follow the setup steps in its sticky note. It contains these steps: **Polarion Trigger** (Watch: Test Runs, query `status:failed`) → **Test Record → Get Many** → **Filter** (result `failed`) → **Remove Duplicates** (test cases of this test run reported before) → **Work Item → Get** for the test case → an **AI Agent** with the Polarion tool (test steps, work items, linked work items) sorts each failure into product bug, test problem or environment → a product bug becomes a **GitHub** issue and a **Hyperlink → Add** on the test case; the other failures become a **Comment → Create** on the test run → one **Slack** summary. Sticky notes in the workflow describe the setup.
 
 More ideas:
 
@@ -279,9 +302,16 @@ The nodes are programmatic, with declarative parameters. The JSON:API request bo
 
 ## Resources
 
+- [Full documentation](https://roser.dev/docs/n8n-nodes-polarion)
+- [Operation and field reference](docs/usage.md)
+- [Report an issue](https://github.com/Jonasdero/n8n-nodes-polarion/issues)
 - [n8n community nodes documentation](https://docs.n8n.io/integrations/#community-nodes)
 - [Polarion REST API reference](https://developer.siemens.com/polarion/rest-api-spec.html)
 - [Polarion developer portal](https://developer.siemens.com/polarion/overview.html)
+
+## Author and license
+
+Written by Jonas Roser, [roser-systeme.de](https://roser-systeme.de). Released under the [MIT license](LICENSE).
 
 ## Version history
 
