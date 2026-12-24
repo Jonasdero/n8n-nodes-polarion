@@ -52,12 +52,12 @@ Steps:
 2. Import the JSON into a fresh n8n workflow. Follow the setup note with a test Polarion server, a test repository and a test Slack channel. Run the whole workflow once with a failed test run and check these cases:
    - A product bug opens an issue and links it to the test case.
    - A second test case with the same cause adds a comment to this issue.
-   - A test problem adds a comment to the test run.
-   - A test case with an open issue gets a comment there.
+   - A test problem opens no issue. Slack shows the analysis.
+   - A test case with an open issue gets a comment there, also in a later test run, when the agent finds a product bug again.
    - A wrong GitHub credential shows as manual triage in Slack.
 
    Then run the workflow again and check that it reports nothing twice.
 
 3. Take a screenshot of the workflow. The guidelines ask for an image of a workflow with community nodes; the form has no field for it, so keep it for the review.
 4. Sign in at <https://creators.n8n.io/login>, select **Share new template**, upload the JSON, keep the pricing **Free** and agree to the terms. n8n runs an AI check, then a human review. The portal writes the title and description.
-5. A template with an unverified community node works only on self-hosted n8n. Submit it after the node is verified, or say in the submission that it needs self-hosted n8n.
+5. The node is verified. n8n Cloud can install it, but the template works there only when n8n Cloud can reach Polarion.
