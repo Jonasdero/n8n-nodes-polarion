@@ -14,14 +14,17 @@ Polarion is an application lifecycle management system for requirements, tests, 
 
 The npm package is `n8n-nodes-polarion`.
 
-In a self-hosted n8n, install it in the editor:
+This node is a verified community node of n8n. The owner or an admin of the n8n instance installs it in the editor, in a self-hosted n8n and in n8n Cloud:
 
-1. Open **Settings → Community Nodes**.
-2. Select **Install**.
-3. Enter `n8n-nodes-polarion`.
-4. Select the checkbox that accepts the risk of community nodes, then select **Install**.
+1. Open a workflow and select **+** to open the nodes panel.
+2. Search for `Polarion`.
+3. Under **More from the community**, select **Polarion**, then **Install node**.
 
-The **Polarion** and **Polarion Trigger** nodes then show in the nodes panel. To install from a shell instead, run `npm install n8n-nodes-polarion` in the `~/.n8n/nodes` folder of your n8n and restart n8n. The [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) of n8n has the details, also for n8n Cloud, which installs only verified community nodes.
+All users of the instance can then use the **Polarion** and **Polarion Trigger** nodes.
+
+n8n does not show the node? An administrator can hide verified community nodes. See the [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/verified-install/) of n8n.
+
+To install a version from npm in a self-hosted n8n, open **Settings → Community Nodes**, select **Install** and enter `n8n-nodes-polarion`. From a shell, run `npm install n8n-nodes-polarion` in the `~/.n8n/nodes` folder of your n8n and restart n8n.
 
 n8n must reach Polarion over the network. n8n Cloud cannot reach a Polarion in a company network. In that case, run n8n in the same network.
 
