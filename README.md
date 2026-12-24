@@ -258,10 +258,9 @@ The trigger polls. It is best effort:
 [examples/ai-triage-failed-tests-to-github-and-slack.json](examples/ai-triage-failed-tests-to-github-and-slack.json) is a complete workflow. To use it, download the file, open **Workflows → Create workflow** in n8n, select the menu **⋯ → Import from File...**, choose the file, and then follow the setup steps in its sticky note. Sticky notes describe the setup. The workflow does this:
 
 1. **Polarion Trigger** (Watch: Test Runs, query `status:failed`) starts it for a failed test run, and **Test Record → Get Many** reads the results. Only the latest result of each test case counts. **Remove Duplicates** drops failures that were handled before.
-2. A test case that has an open **GitHub** issue gets a comment on this issue.
-3. For the other failures, an **AI Agent** with the Polarion node as a tool reads the test case, its test steps, the linked work items and the open bugs. It selects product bug, test problem, environment or unclear.
-4. A new product bug becomes a GitHub issue. When an open bug has the same cause, this issue gets a comment instead. **Hyperlink → Add** links the issue to the test case. The other results become a **Comment → Create** on the test run.
-5. **Slack** gets one summary. It also names the failures where a step failed. Test runs that n8n cannot read get their own message. When there are more failures than the limit in **Settings**, Slack gets one message and no AI runs.
+2. For each failure, an **AI Agent** with the Polarion node as a tool reads the test case, its test steps and the titles of the open **GitHub** bugs. It selects product bug, test problem, environment or unclear.
+3. A new product bug becomes a GitHub issue. When an open bug names the same test case or has the same cause, this issue gets a comment instead. **Hyperlink → Add** links the issue to the test case.
+4. **Slack** gets one summary with all results. It also names the failures where a step failed. When there are more failures than the limit in **Settings**, Slack gets one message and no AI runs.
 
 More ideas:
 
