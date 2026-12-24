@@ -673,7 +673,7 @@
 						{
 							"id": "1af5cefc-eba2-50f7-adea-5f98a832c9c0",
 							"name": "summary",
-							"value": "=• {{ $('Loop over failures').first(1).json.testCase }} in {{ $('Loop over failures').first(1).json.testRun }}: {{ $('Clean AI text').first().json.category.replace('_', ' ') }}, {{ $('Clean AI text').first().json.title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}. {{ $('Clean AI text').first().json.analysis.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\s+/g, ' ').slice(0, 300) }}",
+							"value": "=• {{ $('Loop over failures').first(1).json.testCase }} in {{ $('Loop over failures').first(1).json.testRun }}: {{ $('Clean AI text').first().json.category.replace('_', ' ') }}, {{ $('Clean AI text').first().json.title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}. {{ $('Clean AI text').first().json.analysis.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\s+/g, ' ').replace(/^(.{300}).+/, '$1…') }}",
 							"type": "string"
 						}
 					]
