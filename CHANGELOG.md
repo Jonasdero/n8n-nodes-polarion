@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Polarion Trigger: **Trigger On** has the new value Field Changed. It starts the workflow only when one field changes, with the option Changed To only when the field gets one value, for example status done. The output has the old and the new value in `change`. The REST API of Polarion has no history of field values: the trigger compares with the value of the last poll. See the trigger limits in the README.
+- Polarion Trigger: Watch Documents starts the workflow when a document of the project is created or changed. Needs Polarion 2512 or later.
+
 ## 0.5.1
 
 - Package: the author email is an address that receives mail, for the ownership check of the n8n Creator Portal.
