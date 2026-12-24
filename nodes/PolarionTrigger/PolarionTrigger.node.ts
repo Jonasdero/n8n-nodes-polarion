@@ -73,16 +73,19 @@ export function newChanges(
 /** Items whose last field value the trigger keeps; those it read longest ago drop out first and count as not seen */
 export const MAX_VALUES = 20_000;
 
-/** Value of a field: an attribute, else the IDs of a relationship such as assignee */
+/** Value of a field: an attribute, else the IDs of a relationship such as assignee; null when it is empty */
 function fieldValue(item: IDataObject, field: string): unknown {
-	const attributes = (item.attributes as IDataObject | undefined) ?? {};
-	if (attributes[field] !== undefined) return attributes[field];
+	const attribute = (item.attributes as IDataObject | undefined)?.[field];
 	const relationship = (item.relationships as IDataObject | undefined)?.[field] as
 		IDataObject | undefined;
 	const data = relationship?.data;
-	return Array.isArray(data)
-		? data.map((d) => (d as IDataObject).id)
-		: (data as IDataObject | undefined)?.id;
+	const value =
+		attribute !== undefined
+			? attribute
+			: Array.isArray(data)
+				? data.map((d) => (d as IDataObject).id)
+				: (data as IDataObject | undefined)?.id;
+	return value === '' || (Array.isArray(value) && !value.length) ? null : (value ?? null);
 }
 
 /** Text to compare; the order of a list is no change */
@@ -121,7 +124,7 @@ export function fieldChanges(
 		const id = item.id as string;
 		const firstSeen = !(id in next);
 		const from = next[id] ?? null;
-		const to = fieldValue(item, field) ?? null;
+		const to = fieldValue(item, field);
 		// Delete first: the key moves to the end, so the items read longest ago drop out first
 		delete next[id];
 		next[id] = to;
@@ -367,7 +370,7 @@ export class PolarionTrigger implements INodeType {
 			const sample = (item: IDataObject) => ({
 				field,
 				from: null,
-				to: fieldValue(item, field) ?? null,
+				to: fieldValue(item, field),
 				firstSeen: true,
 			});
 			return [shape(items, items.map(sample))];

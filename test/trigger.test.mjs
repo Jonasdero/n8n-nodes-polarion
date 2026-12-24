@@ -359,6 +359,10 @@ test('field change: an item that was not seen yet starts the workflow with first
 	});
 	const empty = fieldChanges([wi('P/WI-9', 'done')], {}, 'missing', '');
 	assert.deepEqual(empty.emit, []);
+	// An empty list and an empty text are empty fields too
+	const blank = { id: 'P/WI-9', attributes: { note: '', tags: [] } };
+	for (const field of ['note', 'tags'])
+		assert.deepEqual(fieldChanges([blank], {}, field, '').emit, [], field);
 	// The empty value counts as seen
 	assert.deepEqual(empty.values, { 'P/WI-9': null });
 });
