@@ -105,7 +105,7 @@ The poll interval is the **Poll Times** setting of the trigger node in n8n.
 
 ## Compatibility
 
-Tested with n8n 2.50. The package is built against `n8n-workflow` 2.50.11 and uses n8n nodes API version 1. The tests used the first version of each Polarion release. The document operations and attachments were tested with Polarion 2304 and 2612. Test runs, test records, custom fields, approvals, test steps, plans, hyperlinks and the trigger for test runs were tested with Polarion 2612. The trigger for documents was tested with Polarion 2612. Updates of a release, such as 2512.2610, were not tested separately.
+Tested with n8n 2.50 and 3.7. The package is built against `n8n-workflow` 3.7.2 and uses n8n nodes API version 1. The tests used the first version of each Polarion release. The document operations and attachments were tested with Polarion 2304 and 2612. Test runs, test records, custom fields, approvals, test steps, plans, hyperlinks and the trigger for test runs were tested with Polarion 2612. The trigger for documents was tested with Polarion 2612. Updates of a release, such as 2512.2610, were not tested separately.
 
 | Polarion                                       | Status                                                                           |
 | ---------------------------------------------- | -------------------------------------------------------------------------------- |
