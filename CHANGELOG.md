@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Polarion Trigger: **Trigger On** has the new value Field Changed. It starts the workflow only when one field changes, with the option Changed To only when the field gets one value, for example status done. The output has the old and the new value in `change`. The REST API of Polarion has no history of field values: the trigger compares with the value of the last poll. See the trigger limits in the README.
 - Polarion Trigger: Watch Documents starts the workflow when a document of the project is created or changed. Needs Polarion 2512 or later.
+- Polarion Trigger: after new changes on top of the list, the trigger reads on page by page. A backlog does not end while 10,000 or more new changes come in with each poll.
+- Tested with n8n 3.7.
+- README: n8n lists the node as a verified community node, so you can install it from the nodes panel.
+- Example workflow for the AI triage of failed tests: 24 instead of 33 nodes, and only titles of open bugs go to the model.
 
 ## 0.5.1
 
