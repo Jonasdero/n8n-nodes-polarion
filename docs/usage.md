@@ -332,9 +332,31 @@ The trigger polls Polarion on the **Poll Times** schedule of the node and starts
 | Field                      | Name             | Description                                                                                                                                                   |
 | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Project                    | `project`        | Required. The Polarion project.                                                                                                                               |
-| Watch                      | `watch`          | Required. `Work Items` (default) or `Test Runs`. Test runs need Polarion 2310 or later.                                                                       |
+| Watch                      | `watch`          | Required. `Work Items` (default), `Test Runs` or `Documents`. Test runs need Polarion 2310 or later, documents 2512 or later.                                 |
+| Trigger On                 | `triggerOn`      | `Created or Updated` (`updated`, default) or `Field Changed` (`fieldChanged`).                                                                                |
+| Field ID                   | `field`          | Required for **Field Changed**. ID of a standard or custom field, for example `status`. IDs are case-sensitive. The query must not contain this field.        |
 | Simplify                   | `simplify`       | On by default: a flat object. Off: the JSON:API resource.                                                                                                     |
 | Query (option)             | `query`          | Only items that match this Polarion query, for example `type:defect AND severity:critical` or `status:failed`. Empty: all.                                    |
+| Changed To (option)        | `changedTo`      | For **Field Changed**: only when the field gets this value, for example `done`. Empty: any change.                                                            |
 | Overlap (Minutes) (option) | `overlapMinutes` | Default 5. Each poll also reads this many minutes before the last poll, for changes that Polarion indexed late. The trigger drops changes it already emitted. |
 
 The first poll after you publish the workflow only sets the start time. **Fetch Test Event** in the editor returns up to five recently changed items. The README lists the [limits of the trigger](../README.md#trigger-limits).
+
+### Field Changed
+
+The output has the object `change`:
+
+| Key         | Value                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `field`     | The Field ID.                                                                                               |
+| `from`      | The value before the change. Null: the field was empty, or `firstSeen` is true.                             |
+| `to`        | The new value. Null: the field is empty now.                                                                |
+| `firstSeen` | True when the trigger did not see this item before. It has no earlier value, so the field may be unchanged. |
+
+- Values keep their type. A field with several values, such as `assignee`, gives a list, for example `["u1", "u2"]`. Another order of the list is no change.
+- In a field with several values, **Changed To** matches when the value is added.
+- An item that the trigger did not see before does not start the workflow when the field is empty.
+- The trigger stops with an error when it finds the field in the query. It does not check SQL queries: keep the field out of them.
+- The trigger keeps the values of the 20,000 items that it read last. An item that dropped out counts as not seen. When you change **Field ID**, the trigger starts again without values.
+- n8n saves the values when the trigger starts the workflow. After a restart of n8n, the trigger compares with the last saved values.
+- Use fields with short values. 20,000 long texts of 5 kB, for example of `description`, make the saved state about 100 MB large.
