@@ -85,50 +85,49 @@ function fieldValue(item: IDataObject, field: string): unknown {
 		: (data as IDataObject | undefined)?.id;
 }
 
-/** Text to keep and compare; a list is sorted, because another order is no change */
-function valueText(value: unknown): string | null {
-	if (value === undefined || value === null) return null;
-	if (typeof value === 'string') return value;
-	return JSON.stringify(Array.isArray(value) ? [...value].sort() : value);
-}
+/** Text to compare; the order of a list is no change */
+const compareText = (value: unknown) =>
+	JSON.stringify(Array.isArray(value) ? value.map((v) => JSON.stringify(v)).sort() : value);
 
 export interface FieldChange {
 	field: string;
-	/** Null when the trigger did not see the item before, or the field was empty */
-	from: string | null;
-	to: string | null;
+	/** Null when the field was empty, or on the first sight of the item */
+	from: unknown;
+	to: unknown;
+	/** The trigger has no earlier value of this item, so the field may be unchanged */
+	firstSeen: boolean;
 }
 
 /**
  * Changes in which `field` changed, to `changedTo` when it is set, and the last values to keep. In a field with a
- * list, such as assignee, `changedTo` matches when it is new in the list. Polarion has no
- * history of field values in its REST API, so the trigger compares with the value it saw last. An item that it did
- * not see yet counts as changed, so such an item can start the workflow once without a real change of the field.
+ * list, such as assignee, `changedTo` matches when it is new in the list. Polarion has no history of field values in
+ * its REST API, so the trigger compares with the value it saw last. An item that it did not see yet counts as
+ * changed when the field has a value.
  */
 export function fieldChanges(
 	items: IDataObject[],
-	values: Record<string, string | null>,
+	values: Record<string, unknown>,
 	field: string,
 	changedTo: string,
 ): {
 	emit: Array<{ item: IDataObject; change: FieldChange }>;
-	values: Record<string, string | null>;
+	values: Record<string, unknown>;
 } {
 	const next = { ...values };
 	const emit: Array<{ item: IDataObject; change: FieldChange }> = [];
+	const matches = (value: unknown) =>
+		(Array.isArray(value) ? value : [value]).some((v) => String(v ?? '') === changedTo);
 	for (const item of items) {
 		const id = item.id as string;
-		const known = id in next;
-		const from = known ? next[id] : null;
-		const value = fieldValue(item, field);
-		const to = valueText(value);
-		const has = (text: string | null) =>
-			Array.isArray(value) ? !!text?.includes(JSON.stringify(changedTo)) : text === changedTo;
+		const firstSeen = !(id in next);
+		const from = next[id] ?? null;
+		const to = fieldValue(item, field) ?? null;
 		// Delete first: the key moves to the end, so the items read longest ago drop out first
 		delete next[id];
 		next[id] = to;
-		if ((known && from === to) || (changedTo !== '' && (!has(to) || has(from)))) continue;
-		emit.push({ item, change: { field, from, to } });
+		if (compareText(from) === compareText(to)) continue;
+		if (changedTo && (!matches(to) || matches(from))) continue;
+		emit.push({ item, change: { field, from, to, firstSeen } });
 	}
 	const ids = Object.keys(next);
 	for (const id of ids.slice(0, Math.max(0, ids.length - MAX_VALUES))) delete next[id];
@@ -136,14 +135,13 @@ export function fieldChanges(
 }
 
 /**
- * Whether a Polarion query names the field, for example status:done, assignee.id:u1, HAS_VALUE:status or the column
- * C_STATUS in SQL. An SQL query can reach the field in other ways, such as a join, which this does not find.
+ * Whether a Polarion query names the field, for example status:done, assignee.id:u1 or HAS_VALUE:status. It does not
+ * look into SQL queries.
  */
 export function queriesField(query: string, field: string): boolean {
 	const name = field.replace(/[^\w]/g, '\\$&');
 	// A quoted text can contain the name and a colon
 	const unquoted = query.replace(/"(\\.|[^"\\])*"/g, '""');
-	if (/\bSQL\s*:/.test(unquoted) && new RegExp(`\\b(C_)?${name}\\b`, 'i').test(query)) return true;
 	if (new RegExp(`\\bHAS_VALUE\\s*:[\\s("]*${name}(?![\\w-])`).test(query)) return true;
 	return new RegExp(`(?<![\\w.]|\\w-)${name}(\\.\\w+)*\\s*:`).test(unquoted);
 }
@@ -172,7 +170,7 @@ interface PollState {
 	/** Field that `values` belongs to */
 	field?: string;
 	/** Last value of the field per item ID, read longest ago first */
-	values?: Record<string, string | null>;
+	values?: Record<string, unknown>;
 }
 
 const WATCH: Record<string, { type: string; since?: string }> = {
@@ -191,7 +189,7 @@ export class PolarionTrigger implements INodeType {
 		description:
 			'Starts the workflow when work items, test runs or documents in a Polarion project are created or updated',
 		subtitle:
-			'={{({ testRun: "Test run", document: "Document" })[$parameter["watch"]] ?? "Work item"}} created or updated',
+			'={{({ testRun: "Test run", document: "Document" })[$parameter["watch"]] ?? "Work item"}} {{$parameter["triggerOn"] === "fieldChanged" ? "field changed" : "created or updated"}}',
 		defaults: { name: 'Polarion Trigger' },
 		polling: true,
 		inputs: [],
@@ -229,6 +227,37 @@ export class PolarionTrigger implements INodeType {
 				default: 'workItem',
 			},
 			{
+				displayName: 'Trigger On',
+				name: 'triggerOn',
+				type: 'options',
+				noDataExpression: true,
+				options: [
+					{
+						name: 'Created or Updated',
+						value: 'updated',
+						description: 'Start the workflow on each change',
+					},
+					{
+						name: 'Field Changed',
+						value: 'fieldChanged',
+						description:
+							'Start the workflow only when one field changes. The trigger compares with the value of the last poll.',
+					},
+				],
+				default: 'updated',
+			},
+			{
+				displayName: 'Field ID',
+				name: 'field',
+				type: 'string',
+				default: 'status',
+				required: true,
+				placeholder: 'status',
+				displayOptions: { show: { triggerOn: ['fieldChanged'] } },
+				description:
+					'ID of a standard or custom field, for example status or assignee. IDs are case-sensitive. The Query must not contain this field.',
+			},
+			{
 				displayName: 'Simplify',
 				name: 'simplify',
 				type: 'boolean',
@@ -252,39 +281,14 @@ export class PolarionTrigger implements INodeType {
 							'Only work items, test runs or documents that match this Polarion query, for example type:requirement. Empty: all.',
 					},
 					{
-						displayName: 'Only When Field Changes',
-						name: 'onlyWhenFieldChanges',
-						type: 'fixedCollection',
-						default: { change: { field: 'status', changedTo: '' } },
+						displayName: 'Changed To',
+						name: 'changedTo',
+						type: 'string',
+						default: '',
+						placeholder: 'done',
+						displayOptions: { show: { '/triggerOn': ['fieldChanged'] } },
 						description:
-							'Start the workflow only when this field changes. The output has change.from and change.to. Polarion keeps no history of field values in its REST API, so the trigger compares with the value it saw last. For an item that it did not see since activation, change.from is null. The Query must not contain this field.',
-						options: [
-							{
-								displayName: 'Change',
-								name: 'change',
-								values: [
-									{
-										displayName: 'Field ID',
-										name: 'field',
-										type: 'string',
-										default: 'status',
-										required: true,
-										placeholder: 'status',
-										description:
-											'ID of a standard or custom field, for example status, priority, assignee or the ID of a custom field',
-									},
-									{
-										displayName: 'Changed To',
-										name: 'changedTo',
-										type: 'string',
-										default: '',
-										placeholder: 'done',
-										description:
-											'Only when the new value is this ID, for example done. In a field with several values, such as assignee: when this ID is added. Empty: any change of the field.',
-									},
-								],
-							},
-						],
+							'Only when the field gets this value, for example done. Empty: any change.',
 					},
 					{
 						displayName: 'Overlap (Minutes)',
@@ -308,22 +312,21 @@ export class PolarionTrigger implements INodeType {
 		const options = this.getNodeParameter('options', {}) as {
 			query?: string;
 			overlapMinutes?: number;
-			onlyWhenFieldChanges?: { change?: { field?: string; changedTo?: string } };
+			changedTo?: string;
 		};
-		const field = options.onlyWhenFieldChanges?.change?.field?.trim() ?? '';
-		const changedTo = options.onlyWhenFieldChanges?.change?.changedTo?.trim() ?? '';
-		if (options.onlyWhenFieldChanges && !field) {
-			throw new NodeOperationError(
-				this.getNode(),
-				'Only When Field Changes needs a Field ID, for example status',
-			);
+		const onField = this.getNodeParameter('triggerOn', 'updated') === 'fieldChanged';
+		const field = onField ? String(this.getNodeParameter('field', '') ?? '').trim() : '';
+		const changedTo = String(options.changedTo ?? '').trim();
+		// An expression can be empty
+		if (onField && !field) {
+			throw new NodeOperationError(this.getNode(), 'Enter a Field ID, for example status');
 		}
 		const userQuery = options.query ?? '';
 		// The trigger does not see an item outside the query: a value that comes back would look unchanged
 		if (field && queriesField(userQuery, field)) {
 			throw new NodeOperationError(
 				this.getNode(),
-				`The Query must not contain the field ${field} of Only When Field Changes`,
+				`The Query must not contain the field ${field} from Field ID`,
 				{
 					description: `The trigger would miss changes of ${field} while an item is outside the query. Remove ${field} from the Query, and set the value in Changed To.`,
 				},
@@ -361,8 +364,13 @@ export class PolarionTrigger implements INodeType {
 			if (!items.length) return null;
 			if (!field) return [shape(items)];
 			// The sample has no earlier value: change.to is the current value
-			const changes = items.map((item) => fieldChanges([item], {}, field, '').emit[0].change);
-			return [shape(items, changes)];
+			const sample = (item: IDataObject) => ({
+				field,
+				from: null,
+				to: fieldValue(item, field) ?? null,
+				firstSeen: true,
+			});
+			return [shape(items, items.map(sample))];
 		}
 
 		if (!state.checkpoint) {
@@ -403,8 +411,6 @@ export class PolarionTrigger implements INodeType {
 		let previous = '';
 		let flaps = 0;
 		let steppedBack = false;
-		/** Page to read when a skip forward lands behind unread items */
-		let skippedFrom: number | undefined;
 		/** Whether the trigger already read this item in this window, or it belongs to the next window */
 		const isRead = (item: IDataObject) => {
 			const updated = updatedAt(item);
@@ -440,31 +446,11 @@ export class PolarionTrigger implements INodeType {
 				flaps < MAX_FLAPS
 			) {
 				// Items were deleted since the last read and the rest moved up: read again from where the moved items are now
-				page = Math.max(1, (skippedFrom ?? page) - Math.ceil((count - total) / PAGE_SIZE));
+				page = Math.max(1, page - Math.ceil((count - total) / PAGE_SIZE));
 				count = total;
 				previous = '';
 				steppedBack = true;
-				skippedFrom = undefined;
 				continue;
-			}
-			if (skippedFrom !== undefined) {
-				const landed = data.length > 0 && isRead(data[0]);
-				const back = skippedFrom;
-				skippedFrom = undefined;
-				if (!landed) {
-					// The count grew below the unread items, such as older items that came late: read page by page
-					page = back;
-					if (typeof total === 'number') count = total;
-					previous = '';
-					continue;
-				}
-			}
-			// New changes came on top and moved the unread items down: skip the pages that hold only read items
-			let next = page + 1;
-			if (typeof total === 'number' && typeof before === 'number' && total > before) {
-				next = page + Math.max(1, Math.floor((total - before) / PAGE_SIZE));
-				// Checked on the next read: the skip is right only when that page starts with a read item
-				if (next > page + 1) skippedFrom = page + 1;
 			}
 			if (typeof total === 'number') count = total;
 			const key = data.map((d) => d.id).join('\n');
@@ -492,7 +478,7 @@ export class PolarionTrigger implements INodeType {
 				!data.length ||
 				(links ? !links.next : data.length < PAGE_SIZE) ||
 				data.some((item) => updatedAt(item) < from.getTime());
-			page = next;
+			page++;
 		}
 		// Only after the pages were read: a failed page leaves the state where it was
 		const { emit, seen } = newChanges(items, state.seen ?? [], from, new Date(to - overlap));
@@ -523,7 +509,7 @@ export class PolarionTrigger implements INodeType {
 		} else {
 			state.backlog = {
 				...window,
-				page: skippedFrom ?? page,
+				page,
 				count,
 				low: Number.isFinite(low) ? low : undefined,
 				lowKeys: [...lowKeys],

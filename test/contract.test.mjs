@@ -421,6 +421,7 @@ test('every request of the nodes is in the Polarion REST API description', async
 	await trigger.poll.call(context(parameters, requests, { staticData }));
 	await trigger.poll.call(context(parameters, requests, { mode: 'manual' }));
 	await trigger.poll.call(context({ ...parameters, watch: 'testRun' }, requests, { staticData }));
+	await trigger.poll.call(context({ ...parameters, watch: 'document' }, requests, { staticData }));
 	const { listSearch, loadOptions, resourceMapping } = new Polarion().methods;
 	for (const method of [
 		...Object.values(listSearch),
@@ -430,7 +431,7 @@ test('every request of the nodes is in the Polarion REST API description', async
 		await method.call(context({}, requests));
 	}
 
-	assert.ok(requests.length >= runs.length + 3 + 12);
+	assert.ok(requests.length >= runs.length + 4 + 12);
 	for (const { method, url, qs = {} } of requests) {
 		const operation = operationFor(method, url);
 		assert.ok(operation, `${method} ${url} is not in the API description`);

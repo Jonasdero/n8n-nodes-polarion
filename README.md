@@ -1,6 +1,6 @@
 # n8n-nodes-polarion
 
-This is the n8n community node for [Siemens Polarion ALM](https://polarion.plm.automation.siemens.com/). It adds two nodes to [n8n](https://n8n.io/): the **Polarion** node reads, creates, updates and deletes work items, comments, links, documents, test runs, approvals, test steps and plans through the Polarion REST API, and the **Polarion Trigger** node starts a workflow when a work item or a test run changes. The Polarion node also works as a tool of the n8n AI Agent node.
+This is the n8n community node for [Siemens Polarion ALM](https://polarion.plm.automation.siemens.com/). It adds two nodes to [n8n](https://n8n.io/): the **Polarion** node reads, creates, updates and deletes work items, comments, links, documents, test runs, approvals, test steps and plans through the Polarion REST API, and the **Polarion Trigger** node starts a workflow when a work item, a test run or a document changes. The Polarion node also works as a tool of the n8n AI Agent node.
 
 Polarion is an application lifecycle management system for requirements, tests, defects and documents. n8n is a [fair-code licensed](https://docs.n8n.io/sustainable-use-license/) workflow automation platform.
 
@@ -88,20 +88,21 @@ For an endpoint without an operation here, for example work records, use the **H
 
 Starts the workflow when a work item, a test run or a document in a project is created or changed. Test runs need Polarion 2310 or later, documents 2512 or later. See [Trigger limits](#trigger-limits).
 
-| Field                            | Description                                                                                                                                                                                            |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Project                          | The Polarion project to watch.                                                                                                                                                                         |
-| Watch                            | **Work Items**, **Test Runs** or **Documents**.                                                                                                                                                        |
-| Simplify                         | On by default: a flat object. Off: the JSON:API resource.                                                                                                                                              |
-| Query (option)                   | Only items that match a Polarion query, for example `type:defect AND severity:critical` for work items or `status:failed` for test runs. Empty: all items.                                             |
-| Only When Field Changes (option) | Only when one field changes, for example **Field ID** `status` and **Changed To** `done`. The field can be a standard or a custom field. The output has `change.field`, `change.from` and `change.to`. |
-| Overlap (Minutes)                | Default 5. Each poll also reads this many minutes before the last poll.                                                                                                                                |
+| Field               | Description                                                                                                                                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Project             | The Polarion project to watch.                                                                                                                                                                                                                                     |
+| Watch               | **Work Items**, **Test Runs** or **Documents**.                                                                                                                                                                                                                    |
+| Trigger On          | **Created or Updated** (default): each change. **Field Changed**: only when the field **Field ID** changes, for example `status`. The field can be a standard or a custom field. The output has `change.field`, `change.from`, `change.to` and `change.firstSeen`. |
+| Simplify            | On by default: a flat object. Off: the JSON:API resource.                                                                                                                                                                                                          |
+| Query (option)      | Only items that match a Polarion query, for example `type:defect AND severity:critical` for work items or `status:failed` for test runs. Empty: all items.                                                                                                         |
+| Changed To (option) | For **Field Changed**: only when the field gets this value, for example `done`. Empty: any change.                                                                                                                                                                 |
+| Overlap (Minutes)   | Default 5. Each poll also reads this many minutes before the last poll.                                                                                                                                                                                            |
 
 The poll interval is the **Poll Times** setting of the trigger node in n8n.
 
 ## Compatibility
 
-Tested with n8n 2.50. The package is built against `n8n-workflow` 2.50.11 and uses n8n nodes API version 1. The tests used the first version of each Polarion release. The document operations and attachments were tested with Polarion 2304 and 2612. Test runs, test records, custom fields, approvals, test steps, plans, hyperlinks and the trigger for test runs were tested with Polarion 2612. Updates of a release, such as 2512.2610, were not tested separately.
+Tested with n8n 2.50. The package is built against `n8n-workflow` 2.50.11 and uses n8n nodes API version 1. The tests used the first version of each Polarion release. The document operations and attachments were tested with Polarion 2304 and 2612. Test runs, test records, custom fields, approvals, test steps, plans, hyperlinks and the trigger for test runs were tested with Polarion 2612. The trigger for documents was tested with Polarion 2612. Updates of a release, such as 2512.2610, were not tested separately.
 
 | Polarion                                       | Status                                                                           |
 | ---------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -249,18 +250,15 @@ The trigger polls. It is best effort:
 - A work item changed several times between two polls starts the workflow once, with its latest state.
 - Deleted work items do not start the workflow.
 - The trigger remembers each change inside the overlap, also in a bulk change. In a very large bulk change this makes the saved state of the workflow larger for the length of the overlap.
-- Polarion sends the list in pages. When work items are deleted or stop matching your query while the trigger reads the pages, the other work items move up. The trigger sees this in the number of items that Polarion sends with each page (`meta.totalCount`) and reads the pages again from where the moved items are now. When the number grows, the trigger takes the new items as new changes on top of the list and skips forward. Items with the same Updated time keep their order between two page requests only if Polarion sorts them the same way each time.
+- Polarion sends the list in pages. When work items are deleted or stop matching your query while the trigger reads the pages, the other work items move up. The trigger sees this in the number of items that Polarion sends with each page (`meta.totalCount`) and reads the pages again from where the moved items are now. When the number grows, the trigger reads on and drops the items that it already read. Items with the same Updated time keep their order between two page requests only if Polarion sorts them the same way each time.
 - One poll reads up to 10,000 changes. After 30 seconds it starts no new page request. A larger backlog, for example after a bulk change or a long stop of the workflow, continues in the next polls. Each poll emits its part, the newest part first, oldest first inside the part. When you change the project, **Watch** or the query during a backlog, the trigger reads the backlog again from its start, and a change can start the workflow twice.
 - The clocks of n8n and Polarion must be correct. A difference larger than the overlap can lose changes.
-- **Fetch Test Event** in the editor returns up to five recently changed items that match the query. It is a sample: **Changed To** does not filter it, and `change.from` is null. When `change.to` is null for every item, check the **Field ID**.
-- **Only When Field Changes:** the REST API of Polarion has no history of field values. The trigger compares with the value that it saw last.
-  - An item that the trigger did not see since you published the workflow starts the workflow on its next change with `change.from` null, when the new value matches **Changed To**. Such an item can start the workflow once without a real change of the field.
-  - The trigger sees only the value at the time of the poll. A field that changes and changes back between two polls does not start the workflow. A field that goes from open to done and then to closed between two polls does not match **Changed To** `done`.
-  - The trigger does not see an item while it is outside the **Query**. So the query must not contain the watched field. The trigger stops with an error when it finds the field in the query, but it cannot check every SQL query. An SQL query must not contain the field name at all, also not in a text. Set the value in **Changed To**. When the field of an item changes and changes back while the item is outside the query for another reason, the trigger does not start the workflow.
-  - In a field with several values, such as `assignee`, **Changed To** matches when the ID is added. `change.from` and `change.to` are then lists as JSON text, for example `["u1","u2"]`.
-  - The trigger keeps the values of the 20,000 items that it read last. An item that dropped out counts as not seen. When you change **Field ID**, the trigger starts again without values.
-  - n8n saves the values with the workflow when the trigger starts it. After a restart of n8n, the trigger continues with the values of the last start. A change that it compares with an older value can then be missed.
-  - Use fields with short values. 20,000 long texts of 5 kB, for example of `description`, make the saved state about 100 MB large.
+- **Fetch Test Event** in the editor returns up to five recently changed items that match the query. It is a sample: **Changed To** does not filter it, and `change.from` is null. When `change.to` is null for every item, check the **Field ID**: IDs are case-sensitive.
+- After a restart, n8n reads again from the last saved poll. n8n saves the state of the trigger when the trigger starts the workflow.
+- **Field Changed:** the REST API of Polarion has no history of field values. The trigger compares with the value of the last poll. See [the details](docs/usage.md#field-changed).
+  - The first change of an item that the trigger did not see before has `change.firstSeen` true and `change.from` null. The field may be unchanged then. To ignore these items, filter on `change.firstSeen`.
+  - A field that changes and changes back between two polls does not start the workflow. A field that goes from open to done and then to closed between two polls does not match **Changed To** `done`.
+  - The **Query** must not contain the watched field, because the trigger does not see an item while it is outside the query. Set the value in **Changed To**.
 
 ### Example workflows
 
