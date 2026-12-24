@@ -53,7 +53,7 @@ Steps:
    - A product bug opens an issue and links it to the test case.
    - A second test case with the same cause adds a comment to this issue.
    - A test problem opens no issue. Slack shows the analysis.
-   - A test case with an open issue gets a comment there, also in a later test run.
+   - A test case with an open issue gets a comment there, also in a later test run, when the agent finds a product bug again.
    - A wrong GitHub credential shows as manual triage in Slack.
 
    Then run the workflow again and check that it reports nothing twice.
