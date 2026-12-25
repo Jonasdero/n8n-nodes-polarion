@@ -1,7 +1,7 @@
 // Smoke test against a real Polarion. It creates, changes and deletes one work item.
 // Use a test server only:
 //   POLARION_URL=http://localhost:8612 POLARION_TOKEN=... POLARION_PROJECT=drivepilot \
-//   npm run build && npm run test:integration
+//   pnpm run build && pnpm run test:integration
 // Optional: POLARION_TYPE (work item type to create, default task), POLARION_LINK_TARGET (work item ID to link to),
 // POLARION_DOCUMENT_TYPE (document type, default the first of the project), POLARION_TEST_CASE_TYPE (default
 // testcase), POLARION_VERSION (for example 2304; default 2612): the version decides which operations the test

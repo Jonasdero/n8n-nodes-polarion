@@ -1,4 +1,4 @@
-// Runs against the build: npm run build && npm test
+// Runs against the build: pnpm run build && pnpm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {

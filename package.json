@@ -25,6 +25,7 @@
   "bugs": {
     "url": "https://github.com/Jonasdero/n8n-nodes-polarion/issues"
   },
+  "packageManager": "pnpm@12.25.1",
   "scripts": {
     "build": "n8n-node build",
     "build:watch": "tsc --watch",
