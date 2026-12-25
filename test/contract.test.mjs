@@ -1,5 +1,5 @@
 // Every request of the nodes must exist in the Polarion REST API description (test/fixtures/openapi.json).
-// Runs against the build: npm run build && npm test
+// Runs against the build: pnpm run build && pnpm test
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

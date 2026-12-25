@@ -14,7 +14,7 @@ This page tells which tests exist, what they prove, and how to run them.
 The unit and contract tests import the nodes from `dist/`. Build first:
 
 ```sh
-npm run build && npm test
+pnpm run build && pnpm test
 ```
 
 What the tests do not prove:
@@ -58,9 +58,9 @@ Give the token through the environment of your shell or a secret store. Do not w
 
 ```sh
 read -rs POLARION_TOKEN && export POLARION_TOKEN
-npm run build
+pnpm run build
 POLARION_URL=http://localhost:8080 POLARION_PROJECT=MyProject \
-  POLARION_VERSION=2612 npm run test:integration
+  POLARION_VERSION=2612 pnpm run test:integration
 ```
 
 ## Check in n8n
@@ -68,7 +68,7 @@ POLARION_URL=http://localhost:8080 POLARION_PROJECT=MyProject \
 Check a change in a real n8n when it changes what the editor shows or how a user runs the node. Examples: a new field, a changed field type, a list that loads from Polarion, a new message.
 
 ```sh
-npm run dev
+pnpm run dev
 ```
 
 This starts n8n on `http://localhost:5678` with the node. It needs Docker or Podman. Use a credential for a test server. Then:

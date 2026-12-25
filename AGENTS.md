@@ -9,18 +9,18 @@ as `<merge-commit-sha>`.
 
 ### Setup and gate
 
-- Use Node.js 24 with npm 11. With npm 10, `npm ci` fails on this
-  `package-lock.json`.
+- Use Node.js 24 and the pnpm version from `packageManager` in
+  `package.json` (`corepack enable`).
 - Run these commands before you open or update a pull request. All must pass:
   ```sh
-  npm ci --ignore-scripts
-  npm run lint
-  npm run build && npm test
-  npx prettier --check .
+  pnpm install --frozen-lockfile --ignore-scripts
+  pnpm run lint
+  pnpm run build && pnpm test
+  pnpm exec prettier --check .
   ```
 - Your checkout has local files that git excludes but Prettier checks? Run
-  `git ls-files -co --exclude-standard -z | xargs -0 npx prettier --check --ignore-unknown`
-  instead of `npx prettier --check .`.
+  `git ls-files -co --exclude-standard -z | xargs -0 pnpm exec prettier --check --ignore-unknown`
+  instead of `pnpm exec prettier --check .`.
 - CI also runs `npm audit signatures`, checks that `package.json` has no
   runtime `dependencies`, and runs the n8n package scan. See [docs/github-actions.md](docs/github-actions.md).
 - Change the TypeScript sources. Never edit `dist/`.

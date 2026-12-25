@@ -17,6 +17,6 @@ Update the extract when a node uses an endpoint, a method or a query parameter t
 2. Copy only the new paths, methods and parameter names into `openapi.json`. Remove bodies, schemas and descriptions, as in the existing entries.
 3. Copy only what the public reference also has. A server can add its own extensions.
 4. If the source is a newer Polarion release, check that the existing entries are also in that release. Then change the release in the first paragraph of this file.
-5. Run `npm run build && npm test`.
+5. Run `pnpm run build && pnpm test`.
 
 Do not add data from a real project to a fixture. Write test files such as `sample.docx` for this project only.

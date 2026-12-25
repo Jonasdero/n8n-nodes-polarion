@@ -28,24 +28,29 @@ jobs:
         with:
           persist-credentials: false
 
+      # Installs the version from `packageManager` in package.json
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          cache: 'npm'
+          cache: 'pnpm'
 
       - name: Install dependencies
-        run: 'npm ci --ignore-scripts'
+        run: 'pnpm install --frozen-lockfile --ignore-scripts'
 
       # Checks the registry signatures and provenance attestations of the installed packages
+      # npm, because `pnpm audit signatures` does not check the attestations
       - name: Verify dependency signatures
         run: 'npm audit signatures'
 
       - name: Check formatting
-        run: 'npx prettier --check .'
+        run: 'pnpm exec prettier --check .'
 
       - name: Run lint
-        run: 'npm run lint'
+        run: 'pnpm run lint'
 
       # n8n verifies only community nodes without runtime dependencies
       - name: Check for runtime dependencies
@@ -56,10 +61,10 @@ jobs:
           '
 
       - name: Run build
-        run: 'npm run build'
+        run: 'pnpm run build'
 
       - name: Run tests
-        run: 'npm test'
+        run: 'pnpm test'
 
       # The scan n8n runs on a submitted package, here on the build; provenance is checked only after publishing
       - name: Scan like n8n

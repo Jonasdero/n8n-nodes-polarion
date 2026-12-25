@@ -13,7 +13,7 @@ Rules: [Submit community nodes](https://docs.n8n.io/integrations/creating-nodes/
 | Nodes and credentials in the `n8n` attribute of `package.json`     | Yes                                                             |
 | No run-time dependencies                                           | CI checks that `package.json` has no `dependencies`             |
 | No access to environment variables or files                        | The nodes use only node parameters, credentials and binary data |
-| Linter and package scan pass                                       | `npm run lint` in the gate; CI runs the n8n package scan        |
+| Linter and package scan pass                                       | `pnpm run lint` in the gate; CI runs the n8n package scan       |
 | Published from GitHub Actions with provenance                      | `.github/workflows/publish.yml` with npm trusted publishing     |
 | `@n8n/node-cli` 0.23.0 or later                                    | 1.7.0                                                           |
 | MIT licence, npm repository URL is the public GitHub repository    | Yes                                                             |
