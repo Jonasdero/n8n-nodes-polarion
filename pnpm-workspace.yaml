@@ -4,3 +4,11 @@ allowBuilds:
   eslint-plugin-n8n-nodes-base: false
   isolated-vm: false
   ssh2: false
+# Fixed versions for advisories in development packages; remove an entry when the parent package asks for a fixed version itself
+overrides:
+  css-what@7: 8.1.0
+  domutils@3: 4.1.0
+  glob@11: 14.0.9
+  minimatch@10: 11.0.13
+  semver@7: 7.8.6
+  uuid@10: 11.1.1
