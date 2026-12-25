@@ -4,66 +4,66 @@
 		{
 			"parameters": {
 				"content": "## Triage failed Polarion tests with AI, then open GitHub issues and notify Slack\n\nFor QA teams that run tests in Siemens Polarion. An AI agent finds the cause of each new failure: product bug, test problem or environment. Developers get GitHub issues only for product bugs, and product bugs with the same cause share one issue.\n\n### How it works\n1. The trigger polls for failed test runs. Failures that were handled before are dropped.\n2. For each failure, the agent reads the test case, its steps and the titles of the open bugs.\n3. A new product bug opens an issue. A known bug gets a comment. Polarion gets a link to the issue.\n4. Slack gets one summary with all results, also the failures that need manual triage.\n\n### Setup\n1. Install the verified community node [n8n-nodes-polarion](https://www.npmjs.com/package/n8n-nodes-polarion) 0.5.1 or later ([how](https://docs.n8n.io/integrations/community-nodes/installation/)). n8n must reach your Polarion, version 2310 or later. Tested with n8n 2.50.\n2. Select your project in **Failed test run**.\n3. Fill in **Settings**.\n4. Add the credentials: Polarion (read, edit test cases), OpenAI, GitHub (push access, for the label `bug`), Slack (`chat:write`; invite the app to the channel).\n5. Test with a test repository: a manual run reads up to five recent failed test runs and opens real issues. To repeat the test, duplicate the workflow: the copy does not know the handled failures.\n6. Publish the workflow.\n\n**Data:** test cases, error messages and titles of open bugs go to OpenAI. Error messages and the analysis go to GitHub, the analysis also to Slack: use a private repository if they can hold internal data.\n\n### Customization\nChange the query `status:failed`, the rules in **Triage failure**, or the chat model.",
-				"height": 1080,
+				"height": 1104,
 				"width": 640
 			},
 			"id": "4a32db0b-bab3-535a-9177-03014e77b479",
 			"name": "Overview",
 			"type": "n8n-nodes-base.stickyNote",
 			"typeVersion": 1,
-			"position": [-760, -340]
+			"position": [-720, -400]
 		},
 		{
 			"parameters": {
 				"content": "## 1. Read new failures\nWhen a test case has several results in a test run, only the last one counts. **Skip reported failures** remembers test run and test case, because the trigger also fires when someone edits the test run.\n\nWhen a test run cannot be read, the execution fails. Then select **Retry** in the list of executions.",
-				"height": 820,
-				"width": 1040,
+				"height": 1104,
+				"width": 1136,
 				"color": 7
 			},
 			"id": "44a98431-0033-553d-9741-d27df6b85042",
 			"name": "Read new failures",
 			"type": "n8n-nodes-base.stickyNote",
 			"typeVersion": 1,
-			"position": [-60, -340]
+			"position": [-64, -400]
 		},
 		{
 			"parameters": {
 				"content": "## 2. Limit and loop\nMany failures at once usually have one cause. Above the limit in **Settings**, Slack gets one message and there is no triage. Set the poll interval longer than one triage takes, because two runs at the same time can open the same issue twice.",
-				"height": 820,
-				"width": 880,
+				"height": 1104,
+				"width": 944,
 				"color": 7
 			},
 			"id": "c9e2ad7f-ff0e-558c-83ea-ff73f38ecee4",
 			"name": "Limit and loop",
 			"type": "n8n-nodes-base.stickyNote",
 			"typeVersion": 1,
-			"position": [1000, -340]
+			"position": [1088, -400]
 		},
 		{
 			"parameters": {
 				"content": "## 3. Triage with AI\nThe agent can only read the steps of this test case. Text from a test could steer it, so **Clean AI text** removes links and mentions. An open bug that names the test case is the same bug, else the agent selects one.",
-				"height": 820,
-				"width": 1040,
+				"height": 1104,
+				"width": 1104,
 				"color": 7
 			},
 			"id": "0bd3ae09-fb61-53f7-9383-76abb0131fb7",
 			"name": "Triage with AI",
 			"type": "n8n-nodes-base.stickyNote",
 			"typeVersion": 1,
-			"position": [1900, -340]
+			"position": [2048, -400]
 		},
 		{
 			"parameters": {
-				"content": "## 4. Report\nEach path writes one line for the Slack summary and returns to the loop. A failed step goes to **Needs manual triage**, so the other failures continue.",
-				"height": 820,
-				"width": 940,
+				"content": "## 4. Report\nEach path writes one line for the Slack summary and returns to the loop. A failed step goes to **Triage failed** or **Needs manual triage**, so the other failures continue.",
+				"height": 1104,
+				"width": 1104,
 				"color": 7
 			},
 			"id": "b0b6e966-40b4-5149-808e-e1841ddccea7",
 			"name": "Report",
 			"type": "n8n-nodes-base.stickyNote",
 			"typeVersion": 1,
-			"position": [2960, -340]
+			"position": [3168, -400]
 		},
 		{
 			"parameters": {
@@ -120,7 +120,7 @@
 			"name": "Settings",
 			"type": "n8n-nodes-base.set",
 			"typeVersion": 3.4,
-			"position": [200, 0]
+			"position": [224, 0]
 		},
 		{
 			"parameters": {
@@ -143,7 +143,7 @@
 			"name": "Get test records",
 			"type": "n8n-nodes-polarion.polarion",
 			"typeVersion": 1,
-			"position": [400, 0],
+			"position": [448, 0],
 			"retryOnFail": true,
 			"maxTries": 3,
 			"waitBetweenTries": 3000
@@ -177,7 +177,7 @@
 			"name": "Only latest failed results",
 			"type": "n8n-nodes-base.filter",
 			"typeVersion": 2.2,
-			"position": [600, 0]
+			"position": [672, 0]
 		},
 		{
 			"parameters": {
@@ -189,7 +189,7 @@
 			"name": "Skip reported failures",
 			"type": "n8n-nodes-base.removeDuplicates",
 			"typeVersion": 2,
-			"position": [800, 0]
+			"position": [896, 0]
 		},
 		{
 			"parameters": {
@@ -220,7 +220,7 @@
 			"name": "Too many failures?",
 			"type": "n8n-nodes-base.if",
 			"typeVersion": 2.2,
-			"position": [1060, 0]
+			"position": [1168, 0]
 		},
 		{
 			"parameters": {
@@ -240,7 +240,7 @@
 			"name": "Report many failures",
 			"type": "n8n-nodes-base.slack",
 			"typeVersion": 2.3,
-			"position": [1280, -140],
+			"position": [1408, -160],
 			"executeOnce": true,
 			"retryOnFail": true,
 			"maxTries": 3,
@@ -272,11 +272,11 @@
 				},
 				"options": {}
 			},
-			"id": "4f3e84a0-f22d-5bf5-86d4-414929486784",
+			"id": "4f3e84a0-f22d-5bf5-86d4-4a4b9d48c7e4",
 			"name": "Describe failure",
 			"type": "n8n-nodes-base.set",
 			"typeVersion": 3.4,
-			"position": [1280, 60]
+			"position": [1408, 0]
 		},
 		{
 			"parameters": {
@@ -286,7 +286,7 @@
 			"name": "Loop over failures",
 			"type": "n8n-nodes-base.splitInBatches",
 			"typeVersion": 3,
-			"position": [1500, 60]
+			"position": [1632, 0]
 		},
 		{
 			"parameters": {
@@ -306,7 +306,7 @@
 			"name": "Post summary to Slack",
 			"type": "n8n-nodes-base.slack",
 			"typeVersion": 2.3,
-			"position": [1720, -140],
+			"position": [1872, -160],
 			"executeOnce": true,
 			"retryOnFail": true,
 			"maxTries": 3,
@@ -332,7 +332,7 @@
 			"name": "Get test case",
 			"type": "n8n-nodes-polarion.polarion",
 			"typeVersion": 1,
-			"position": [1960, 60],
+			"position": [2128, 480],
 			"retryOnFail": true,
 			"maxTries": 3,
 			"waitBetweenTries": 3000,
@@ -351,7 +351,7 @@
 			"name": "Triage failure",
 			"type": "@n8n/n8n-nodes-langchain.agent",
 			"typeVersion": 3.1,
-			"position": [2400, 60],
+			"position": [2608, 0],
 			"executeOnce": true,
 			"retryOnFail": true,
 			"maxTries": 3,
@@ -371,7 +371,7 @@
 			"name": "OpenAI Chat Model",
 			"type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
 			"typeVersion": 1.3,
-			"position": [2280, 300]
+			"position": [2400, 224]
 		},
 		{
 			"parameters": {
@@ -398,7 +398,7 @@
 			"name": "Get open bugs",
 			"type": "n8n-nodes-base.github",
 			"typeVersion": 1.1,
-			"position": [2180, 60],
+			"position": [2352, 0],
 			"alwaysOutputData": true,
 			"onError": "continueRegularOutput",
 			"executeOnce": true,
@@ -425,7 +425,7 @@
 			"name": "Get test steps",
 			"type": "n8n-nodes-polarion.polarionTool",
 			"typeVersion": 1,
-			"position": [2460, 300]
+			"position": [2576, 224]
 		},
 		{
 			"parameters": {
@@ -436,7 +436,27 @@
 			"name": "Structured Output Parser",
 			"type": "@n8n/n8n-nodes-langchain.outputParserStructured",
 			"typeVersion": 1.3,
-			"position": [2640, 300]
+			"position": [2752, 224]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "4877ad09-dbac-487c-ad62-79d6e18cece4",
+							"name": "summary",
+							"value": "=• {{ $('Loop over failures').first(1).json.testCase }} in {{ $('Loop over failures').first(1).json.testRun }}: *needs manual triage*, the step \"{{ $prevNode.name }}\" failed.",
+							"type": "string"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "065a2017-c8e0-49d6-9129-674e70103fba",
+			"name": "Triage failed",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.4,
+			"position": [2992, 480]
 		},
 		{
 			"parameters": {
@@ -474,37 +494,12 @@
 			"name": "Clean AI text",
 			"type": "n8n-nodes-base.set",
 			"typeVersion": 3.4,
-			"position": [2760, 60]
+			"position": [2992, 0]
 		},
 		{
 			"parameters": {
 				"rules": {
 					"values": [
-						{
-							"conditions": {
-								"options": {
-									"caseSensitive": true,
-									"leftValue": "",
-									"typeValidation": "strict",
-									"version": 2
-								},
-								"conditions": [
-									{
-										"id": "a40368c9-371d-5061-8e6e-52c01cce884c",
-										"leftValue": "={{ $json.category === 'product_bug' && !!$('Get open bugs').first().json.error }}",
-										"rightValue": "",
-										"operator": {
-											"type": "boolean",
-											"operation": "true",
-											"singleValue": true
-										}
-									}
-								],
-								"combinator": "and"
-							},
-							"renameOutput": true,
-							"outputKey": "Open bugs unknown"
-						},
 						{
 							"conditions": {
 								"options": {
@@ -541,7 +536,7 @@
 								"conditions": [
 									{
 										"id": "891d20e4-90e2-5761-93c7-8782515aee41",
-										"leftValue": "={{ $json.category === 'product_bug' }}",
+										"leftValue": "={{ $json.category === 'product_bug' && !$('Get open bugs').first().json.error }}",
 										"rightValue": "",
 										"operator": {
 											"type": "boolean",
@@ -554,6 +549,31 @@
 							},
 							"renameOutput": true,
 							"outputKey": "New bug"
+						},
+						{
+							"conditions": {
+								"options": {
+									"caseSensitive": true,
+									"leftValue": "",
+									"typeValidation": "strict",
+									"version": 2
+								},
+								"conditions": [
+									{
+										"id": "a40368c9-371d-5061-8e6e-52c01cce884c",
+										"leftValue": "={{ $json.category === 'product_bug' && !!$('Get open bugs').first().json.error }}",
+										"rightValue": "",
+										"operator": {
+											"type": "boolean",
+											"operation": "true",
+											"singleValue": true
+										}
+									}
+								],
+								"combinator": "and"
+							},
+							"renameOutput": true,
+							"outputKey": "Open bugs unknown"
 						}
 					]
 				},
@@ -566,7 +586,7 @@
 			"name": "Same or new bug?",
 			"type": "n8n-nodes-base.switch",
 			"typeVersion": 3.2,
-			"position": [3020, 60]
+			"position": [3232, -32]
 		},
 		{
 			"parameters": {
@@ -589,7 +609,7 @@
 			"name": "Comment on same bug",
 			"type": "n8n-nodes-base.github",
 			"typeVersion": 1.1,
-			"position": [3240, -80],
+			"position": [3552, -96],
 			"onError": "continueErrorOutput"
 		},
 		{
@@ -618,7 +638,7 @@
 			"name": "Open GitHub issue",
 			"type": "n8n-nodes-base.github",
 			"typeVersion": 1.1,
-			"position": [3240, 100],
+			"position": [3552, 96],
 			"onError": "continueErrorOutput"
 		},
 		{
@@ -642,7 +662,7 @@
 			"name": "Link issue to test case",
 			"type": "n8n-nodes-polarion.polarion",
 			"typeVersion": 1,
-			"position": [3460, 0],
+			"position": [3808, 0],
 			"alwaysOutputData": true,
 			"onError": "continueRegularOutput"
 		},
@@ -664,7 +684,7 @@
 			"name": "Result: bug",
 			"type": "n8n-nodes-base.set",
 			"typeVersion": 3.4,
-			"position": [3680, 0]
+			"position": [4096, 480]
 		},
 		{
 			"parameters": {
@@ -684,14 +704,14 @@
 			"name": "Result: no bug",
 			"type": "n8n-nodes-base.set",
 			"typeVersion": 3.4,
-			"position": [3680, 160]
+			"position": [3552, 480]
 		},
 		{
 			"parameters": {
 				"assignments": {
 					"assignments": [
 						{
-							"id": "10a2e2c3-2d68-5bd4-b1eb-563820075417",
+							"id": "10a2e2c3-2d68-5bd4-b1eb-5f3a2c07b4d7",
 							"name": "summary",
 							"value": "=• {{ $('Loop over failures').first(1).json.testCase }} in {{ $('Loop over failures').first(1).json.testRun }}: *needs manual triage*, the step \"{{ $prevNode.name === 'Same or new bug?' ? 'Get open bugs' : $prevNode.name }}\" failed.",
 							"type": "string"
@@ -704,7 +724,7 @@
 			"name": "Needs manual triage",
 			"type": "n8n-nodes-base.set",
 			"typeVersion": 3.4,
-			"position": [3680, 320]
+			"position": [3808, 480]
 		}
 	],
 	"connections": {
@@ -821,7 +841,7 @@
 				],
 				[
 					{
-						"node": "Needs manual triage",
+						"node": "Triage failed",
 						"type": "main",
 						"index": 0
 					}
@@ -850,7 +870,7 @@
 				],
 				[
 					{
-						"node": "Needs manual triage",
+						"node": "Triage failed",
 						"type": "main",
 						"index": 0
 					}
@@ -872,13 +892,6 @@
 			"main": [
 				[
 					{
-						"node": "Needs manual triage",
-						"type": "main",
-						"index": 0
-					}
-				],
-				[
-					{
 						"node": "Comment on same bug",
 						"type": "main",
 						"index": 0
@@ -887,6 +900,13 @@
 				[
 					{
 						"node": "Open GitHub issue",
+						"type": "main",
+						"index": 0
+					}
+				],
+				[
+					{
+						"node": "Needs manual triage",
 						"type": "main",
 						"index": 0
 					}
@@ -1008,6 +1028,17 @@
 					{
 						"node": "Triage failure",
 						"type": "ai_tool",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Triage failed": {
+			"main": [
+				[
+					{
+						"node": "Loop over failures",
+						"type": "main",
 						"index": 0
 					}
 				]
